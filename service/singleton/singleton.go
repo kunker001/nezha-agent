@@ -97,7 +97,7 @@ func InitDBFromPath(path string) error {
 		model.Cron{}, model.Transfer{}, model.ServerGroupServer{},
 		model.NAT{}, model.DDNSProfile{}, model.NotificationGroupNotification{},
 		model.WAF{}, model.Oauth2Bind{}, model.ServerTransfer{}, model.JWTSession{},
-		model.APIToken{}, model.MCPAuditLog{}, model.PortForward{})
+		model.APIToken{}, model.MCPAuditLog{}, model.PortForward{}, model.ServerConnectivityLog{})
 	if err != nil {
 		return err
 	}
@@ -146,6 +146,31 @@ func RecordTransferHourlyUsage(servers ...*model.Server) {
 		return
 	}
 	log.Printf("NEZHA>> Saved traffic metrics to database. Affected %d row(s), Error: %v", len(txs), DB.Create(txs).Error)
+}
+
+// RecordServerConnectivity 对服务器上线下线事件进行记录，限制最多保存 5000 条
+func RecordServerConnectivity(serverID uint64, serverName string, event uint8) {
+	logEntry := model.ServerConnectivityLog{
+		ServerID:   serverID,
+		ServerName: serverName,
+		Event:      event,
+	}
+	if err := DB.Create(&logEntry).Error; err != nil {
+		log.Printf("NEZHA>> RecordServerConnectivity failed: %v", err)
+		return
+	}
+
+	var count int64
+	if err := DB.Model(&model.ServerConnectivityLog{}).Count(&count).Error; err == nil && count > 5000 {
+		var threshold struct {
+			ID uint64
+		}
+		if err := DB.Model(&model.ServerConnectivityLog{}).Order("id DESC").Offset(4999).Limit(1).Scan(&threshold).Error; err == nil && threshold.ID > 0 {
+			if err := DB.Unscoped().Delete(&model.ServerConnectivityLog{}, "id < ?", threshold.ID).Error; err != nil {
+				log.Printf("NEZHA>> RecordServerConnectivity failed to prune: %v", err)
+			}
+		}
+	}
 }
 
 // CleanMonitorHistory 清理流量记录（TSDB 有自己的保留策略）

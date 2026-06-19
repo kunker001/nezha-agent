@@ -47,7 +47,10 @@ func attachRequestTaskStream(clientID uint64, stream pb.NezhaService_RequestTask
 	if !ok || server == nil {
 		return nil, false
 	}
-	server.SetTaskStream(stream)
+	wasOffline := server.SetTaskStream(stream)
+	if wasOffline {
+		singleton.RecordServerConnectivity(clientID, server.Name, model.ConnectivityEventOnline)
+	}
 	return server, true
 }
 
@@ -56,11 +59,18 @@ func attachRequestTaskStream(clientID uint64, stream pb.NezhaService_RequestTask
 // *Server that adopts the same stream holder, so cleanup must target the live
 // map entry; the captured server is only the fallback for a removed entry.
 func clearRequestTaskStream(clientID uint64, captured *model.Server, stream pb.NezhaService_RequestTaskServer) {
+	var cleared bool
 	if current, ok := singleton.ServerShared.Get(clientID); ok && current != nil {
-		current.ClearTaskStreamIfCurrent(stream)
+		cleared = current.ClearTaskStreamIfCurrent(stream)
+		if cleared {
+			singleton.RecordServerConnectivity(clientID, current.Name, model.ConnectivityEventOffline)
+		}
 		return
 	}
-	captured.ClearTaskStreamIfCurrent(stream)
+	cleared = captured.ClearTaskStreamIfCurrent(stream)
+	if cleared {
+		singleton.RecordServerConnectivity(clientID, captured.Name, model.ConnectivityEventOffline)
+	}
 }
 
 func (s *NezhaHandler) RequestTask(stream pb.NezhaService_RequestTaskServer) error {

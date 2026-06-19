@@ -71,12 +71,13 @@ type taskStreamHolder struct {
 
 // SetTaskStream publishes the agent's RequestTask stream so other goroutines
 // can deliver tasks to the agent. Pass nil to detach (e.g. on disconnect).
-func (s *Server) SetTaskStream(stream pb.NezhaService_RequestTaskServer) {
+func (s *Server) SetTaskStream(stream pb.NezhaService_RequestTaskServer) bool {
 	if stream == nil {
-		s.taskStream.Store(nil)
-		return
+		old := s.taskStream.Swap(nil)
+		return old != nil
 	}
-	s.taskStream.Store(&taskStreamHolder{s: stream})
+	old := s.taskStream.Swap(&taskStreamHolder{s: stream})
+	return old == nil
 }
 
 // adoptTaskStreamHolder publishes an existing holder verbatim. Used by
