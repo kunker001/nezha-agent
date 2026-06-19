@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,6 +27,8 @@ import (
 )
 
 func ServeWeb(frontendDist fs.FS) http.Handler {
+	initStaticDirectory()
+
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.Default()
 
@@ -50,6 +53,8 @@ func ServeWeb(frontendDist fs.FS) http.Handler {
 }
 
 func routers(r *gin.Engine, frontendDist fs.FS) {
+	r.Static("/static", "data/static")
+
 	authMiddleware, err := jwt.New(initParams())
 	if err != nil {
 		log.Fatal("JWT Error:" + err.Error())
@@ -480,3 +485,22 @@ func fallbackToFrontend(frontendDist fs.FS) func(*gin.Context) {
 		}
 	}
 }
+
+func initStaticDirectory() {
+	staticDir := filepath.Join("data", "static")
+	if err := os.MkdirAll(staticDir, 0755); err != nil {
+		log.Printf("NEZHA>> Failed to create static directory: %v", err)
+		return
+	}
+
+	shPath := filepath.Join(staticDir, "install.sh")
+	if err := os.WriteFile(shPath, []byte(defaultInstallSH), 0755); err != nil {
+		log.Printf("NEZHA>> Failed to write default install.sh: %v", err)
+	}
+
+	ps1Path := filepath.Join(staticDir, "install.ps1")
+	if err := os.WriteFile(ps1Path, []byte(defaultInstallPS1), 0755); err != nil {
+		log.Printf("NEZHA>> Failed to write default install.ps1: %v", err)
+	}
+}
+
