@@ -13,6 +13,7 @@ RUN chmod +x /entrypoint.sh
 
 WORKDIR /dashboard
 COPY dist/dashboard-${TARGETOS}-${TARGETARCH} ./app
+COPY ./data/static ./data/static
 
 VOLUME ["/dashboard/data"]
 EXPOSE 8008
