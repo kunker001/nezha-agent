@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/netip"
+	"net"
 	"time"
 
 	"github.com/goccy/go-json"
@@ -43,6 +44,42 @@ func ServeRPC() *grpc.Server {
 	// down terminal/FM/NAT sessions held by the previous owner on every
 	// ownership rotation (Register/revertTransition/OnServersDeleted).
 	singleton.ServerTransferStreamRevocationHook = rpcService.NezhaHandlerSingleton.RevokeStreamsForServer
+	singleton.PortForwardTunnelHook = func(serverID uint64, targetHost string, conn net.Conn) error {
+		streamId, err := uuid.GenerateUUID()
+		if err != nil {
+			return err
+		}
+		if err := rpcService.NezhaHandlerSingleton.CreateStream(streamId, 0, serverID); err != nil {
+			return err
+		}
+		defer rpcService.NezhaHandlerSingleton.CloseStream(streamId)
+
+		server, _ := singleton.ServerShared.Get(serverID)
+		if server == nil {
+			return errors.New("server not found")
+		}
+
+		taskData, err := json.Marshal(model.TaskNAT{
+			StreamID: streamId,
+			Host:     targetHost,
+		})
+		if err != nil {
+			return err
+		}
+
+		if err := server.SendTask(&proto.Task{
+			Type: model.TaskTypeNAT,
+			Data: string(taskData),
+		}); err != nil {
+			return err
+		}
+
+		if err := rpcService.NezhaHandlerSingleton.UserConnected(streamId, conn); err != nil {
+			return err
+		}
+
+		return rpcService.NezhaHandlerSingleton.StartStream(streamId, time.Second*10)
+	}
 	proto.RegisterNezhaServiceServer(server, rpcService.NezhaHandlerSingleton)
 	return server
 }

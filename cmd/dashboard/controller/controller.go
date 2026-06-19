@@ -179,6 +179,11 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.PATCH("/nat/:id", restScopeMiddleware(model.ScopeNATWrite), commonHandler(updateNAT))
 	auth.POST("/batch-delete/nat", restScopeMiddleware(model.ScopeNATDelete), commonHandler(batchDeleteNAT))
 
+	auth.GET("/port-forward", restScopeMiddleware(model.ScopePortForwardRead), listHandler(listPortForward))
+	auth.POST("/port-forward", restScopeMiddleware(model.ScopePortForwardWrite), commonHandler(createPortForward))
+	auth.PATCH("/port-forward/:id", restScopeMiddleware(model.ScopePortForwardWrite), commonHandler(updatePortForward))
+	auth.POST("/batch-delete/port-forward", restScopeMiddleware(model.ScopePortForwardDelete), commonHandler(batchDeletePortForward))
+
 	// 管理员资源 — 仅 nezha:* / nezha:admin:* 持有者可调（adminHandler 进一步校验 user.Role）。
 	auth.GET("/user", restScopeMiddleware(model.ScopeAdminAll), adminHandler(listUser))
 	auth.POST("/user", restScopeMiddleware(model.ScopeAdminAll), adminHandler(createUser))
@@ -415,6 +420,7 @@ func fallbackToFrontend(frontendDist fs.FS) func(*gin.Context) {
 		regexp.MustCompile(`^/dashboard/alert-rule$`),
 		regexp.MustCompile(`^/dashboard/ddns$`),
 		regexp.MustCompile(`^/dashboard/nat$`),
+		regexp.MustCompile(`^/dashboard/port-forward$`),
 		regexp.MustCompile(`^/dashboard/server-group$`),
 		regexp.MustCompile(`^/dashboard/notification-group$`),
 		regexp.MustCompile(`^/dashboard/profile$`),

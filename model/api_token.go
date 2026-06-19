@@ -69,6 +69,10 @@ const (
 	ScopeNATWrite  = "nezha:nat:write"
 	ScopeNATDelete = "nezha:nat:delete"
 
+	ScopePortForwardRead   = "nezha:portforward:read"
+	ScopePortForwardWrite  = "nezha:portforward:write"
+	ScopePortForwardDelete = "nezha:portforward:delete"
+
 	ScopeNotificationRead   = "nezha:notification:read"
 	ScopeNotificationWrite  = "nezha:notification:write"
 	ScopeNotificationDelete = "nezha:notification:delete"
@@ -92,6 +96,7 @@ var AllScopes = []string{
 	ScopeCronRead, ScopeCronWrite, ScopeCronDelete, ScopeCronExec,
 	ScopeDDNSRead, ScopeDDNSWrite, ScopeDDNSDelete,
 	ScopeNATRead, ScopeNATWrite, ScopeNATDelete,
+	ScopePortForwardRead, ScopePortForwardWrite, ScopePortForwardDelete,
 	ScopeNotificationRead, ScopeNotificationWrite, ScopeNotificationDelete,
 	ScopeNotificationGroupRead, ScopeNotificationGroupWrite, ScopeNotificationGroupDelete,
 	ScopeTransferRead, ScopeTransferWrite, ScopeTransferDelete,
@@ -103,6 +108,7 @@ var AllScopes = []string{
 	"nezha:cron:*",
 	"nezha:ddns:*",
 	"nezha:nat:*",
+	"nezha:portforward:*",
 	"nezha:notification:*",
 	"nezha:notification-group:*",
 	"nezha:transfer:*",
