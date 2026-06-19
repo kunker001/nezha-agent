@@ -13,6 +13,7 @@ RUN chmod +x /entrypoint.sh
 
 WORKDIR /dashboard
 COPY dist/dashboard-${TARGETOS}-${TARGETARCH} ./app
+RUN chmod +x ./app
 COPY ./data/static ./data/static
 
 VOLUME ["/dashboard/data"]
