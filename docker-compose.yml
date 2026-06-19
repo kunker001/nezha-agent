@@ -1,0 +1,11 @@
+services:
+  nezha-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nezha-dashboard
+    restart: always
+    ports:
+      - "8008:8008"
+    volumes:
+      - "./data:/dashboard/data"
