@@ -17,11 +17,19 @@ else {
     $file = "nezha-agent_windows_386.zip"
 }
 
-# Uninstall existing service if any
-if (Test-Path "C:\nezha\nezha-agent.exe") {
-    Write-Host "Nezha monitoring already exists, delete and reinstall" -BackgroundColor DarkGreen -ForegroundColor White
-    C:\nezha\nezha-agent.exe service uninstall
-    Remove-Item "C:\nezha" -Recurse
+# Stop and uninstall existing service if any
+$service = Get-Service -Name "nezha-agent" -ErrorAction SilentlyContinue
+if ($service) {
+    Write-Host "Nezha monitoring service already exists, stopping and uninstalling..." -BackgroundColor DarkGreen -ForegroundColor White
+    if ($service.Status -eq 'Running') {
+        Stop-Service -Name "nezha-agent" -Force
+    }
+    if (Test-Path "C:\nezha\nezha-agent.exe") {
+        & "C:\nezha\nezha-agent.exe" service uninstall
+    }
+}
+if (Test-Path "C:\nezha") {
+    Remove-Item "C:\nezha" -Recurse -Force
 }
 
 # Determine dashboard URL
