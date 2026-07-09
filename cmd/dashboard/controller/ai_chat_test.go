@@ -112,6 +112,28 @@ func TestAIChatReturnsAssistantAnswerAndPersistsMessages(t *testing.T) {
 	require.Equal(t, int64(2), count)
 }
 
+func TestAIChatRejectsForeignConversationID(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(openAIChatResponse{Choices: []openAIChoice{{Message: openAIMessage{Role: "assistant", Content: "hello ops"}}}})
+	}))
+	defer ts.Close()
+	modelID := createEncryptedAIModelForTest(t, ts.URL, true)
+	foreign := model.AIConversation{Common: model.Common{UserID: 200}, ModelID: modelID, Title: "foreign"}
+	require.NoError(t, singleton.DB.Create(&foreign).Error)
+
+	_, err := aiChat(aiChatCtx(t, 100, map[string]any{
+		"model_id":        modelID,
+		"conversation_id": foreign.ID,
+		"message":         "hello",
+		"max_tool_rounds": 1,
+	}))
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "conversation not found or permission denied")
+}
+
 func TestAIChatRoundLimitStopsToolLoop(t *testing.T) {
 	cleanup := setupAIChatTest(t)
 	defer cleanup()

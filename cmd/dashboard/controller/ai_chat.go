@@ -136,6 +136,10 @@ func aiChat(c *gin.Context) (*aiChatResponse, error) {
 
 func ensureAIConversation(c *gin.Context, req aiChatRequest, modelID uint64) (uint64, error) {
 	if req.ConversationID != 0 {
+		var existing model.AIConversation
+		if err := singleton.DB.Where("id = ? AND user_id = ? AND model_id = ?", req.ConversationID, getUid(c), modelID).First(&existing).Error; err != nil {
+			return 0, errors.New("conversation not found or permission denied")
+		}
 		return req.ConversationID, nil
 	}
 	title := req.Message
