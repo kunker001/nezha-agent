@@ -274,3 +274,7 @@ The provider client should use Go's standard `net/http` and minimal structs. Avo
 - DeepSeek is included in MVP.
 - DeepSeek is implemented through the OpenAI-compatible path, with a provider preset.
 - Built-in AI chat is the priority over external MCP client integration.
+
+## Implementation Status
+
+Implemented in the backend MVP with admin model management, DeepSeek/OpenAI-compatible provider calls, JWT-only chat, internal server tools, command execution guardrails, and persisted conversation/tool records.

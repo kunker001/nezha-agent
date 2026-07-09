@@ -109,6 +109,10 @@
 //	POST   /api/v1/batch-delete/waf                  nezha:admin:*
 //	GET    /api/v1/online-user                       nezha:admin:*
 //	POST   /api/v1/online-user/batch-block           nezha:admin:*
+//	GET    /api/v1/ai/models                         nezha:admin:*
+//	POST   /api/v1/ai/models                         nezha:admin:*
+//	PATCH  /api/v1/ai/models/{id}                    nezha:admin:*
+//	DELETE /api/v1/ai/models/{id}                    nezha:admin:*
 //	PATCH  /api/v1/setting                           nezha:admin:*
 //	POST   /api/v1/maintenance                       nezha:admin:*
 //
@@ -125,4 +129,5 @@
 //	GET    /api/v1/api-tokens
 //	POST   /api/v1/api-tokens
 //	DELETE /api/v1/api-tokens/{id}
+//	POST   /api/v1/ai/chat
 package controller
