@@ -27,3 +27,27 @@ func TestSettingForm_ExplicitEnableAIOpsDecodes(t *testing.T) {
 	require.NotNil(t, sf.EnableAIOps)
 	require.False(t, resolveSettingEnableAIOps(sf.EnableAIOps, true))
 }
+
+func TestApplyEnableAIOpsTransition_SaveFailureRollsBack(t *testing.T) {
+	current := true
+	setVal := func(v bool) { current = v }
+	save := func() error { return errFakeSaveFailure{} }
+
+	err := applyEnableAIOpsTransition(true, false, setVal, save)
+
+	require.Error(t, err)
+	require.True(t, current, "in-memory EnableAIOps must roll back on save failure")
+}
+
+func TestApplyEnableAIOpsTransition_SaveSuccessCommits(t *testing.T) {
+	current := true
+	setVal := func(v bool) { current = v }
+	save := func() error { return nil }
+
+	require.NoError(t, applyEnableAIOpsTransition(true, false, setVal, save))
+	require.False(t, current)
+}
+
+type errFakeSaveFailure struct{}
+
+func (errFakeSaveFailure) Error() string { return "fake save failure" }

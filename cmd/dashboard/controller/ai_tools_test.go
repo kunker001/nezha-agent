@@ -69,6 +69,17 @@ func TestAIToolServerExecRejectsOutOfRangeTimeoutBeforeRPC(t *testing.T) {
 	require.Contains(t, err.Error(), "timeout_seconds")
 }
 
+func TestAIToolServerExecRejectsDisallowedServerBeforeRPC(t *testing.T) {
+	ctx, cleanup := setupAIToolTest(t)
+	defer cleanup()
+
+	allowed := newAIServerAllowList([]uint64{99})
+	_, err := runAITool(ctx, allowed, "server.exec", json.RawMessage(`{"server_id":7,"cmd":"echo"}`))
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "permission denied")
+}
+
 func TestAIToolUnknownToolFailsClosed(t *testing.T) {
 	ctx, cleanup := setupAIToolTest(t)
 	defer cleanup()

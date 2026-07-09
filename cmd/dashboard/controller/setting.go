@@ -113,14 +113,21 @@ func updateConfig(c *gin.Context) (any, error) {
 	singleton.Conf.UserTemplate = sf.UserTemplate
 	mcpWasEnabled := singleton.Conf.MCPEnabled()
 	mcpNext := resolveSettingEnableMCP(sf.EnableMCP, mcpWasEnabled)
+	aiOpsWasEnabled := singleton.Conf.AIOpsEnabled()
 	aiOpsNext := resolveSettingEnableAIOps(sf.EnableAIOps, singleton.Conf.AIOpsEnabled())
-	singleton.Conf.SetAIOpsEnabled(aiOpsNext)
 
 	if err := applyEnableMCPTransition(
 		mcpWasEnabled, mcpNext,
 		singleton.Conf.SetMCPEnabled,
 		singleton.Conf.Save,
 		fireMCPKillSwitch,
+	); err != nil {
+		return nil, newGormError("%v", err)
+	}
+	if err := applyEnableAIOpsTransition(
+		aiOpsWasEnabled, aiOpsNext,
+		singleton.Conf.SetAIOpsEnabled,
+		singleton.Conf.Save,
 	); err != nil {
 		return nil, newGormError("%v", err)
 	}
@@ -145,6 +152,15 @@ func applyEnableMCPTransition(prev, next bool, setVal func(bool), save func() er
 	}
 	if prev && !next {
 		cleanup()
+	}
+	return nil
+}
+
+func applyEnableAIOpsTransition(prev, next bool, setVal func(bool), save func() error) error {
+	setVal(next)
+	if err := save(); err != nil {
+		setVal(prev)
+		return err
 	}
 	return nil
 }
