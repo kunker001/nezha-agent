@@ -198,6 +198,10 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.GET("/online-user", restScopeMiddleware(model.ScopeAdminAll), pAdminHandler(listOnlineUser))
 	auth.POST("/online-user/batch-block", restScopeMiddleware(model.ScopeAdminAll), adminHandler(batchBlockOnlineUser))
 	auth.GET("/connectivity-log", restScopeMiddleware(model.ScopeAdminAll), pAdminHandler(listConnectivityLog))
+	auth.GET("/ai/models", restScopeMiddleware(model.ScopeAdminAll), adminHandler(listAIModels))
+	auth.POST("/ai/models", restScopeMiddleware(model.ScopeAdminAll), adminHandler(createAIModel))
+	auth.PATCH("/ai/models/:id", restScopeMiddleware(model.ScopeAdminAll), adminHandler(updateAIModel))
+	auth.DELETE("/ai/models/:id", restScopeMiddleware(model.ScopeAdminAll), adminHandler(deleteAIModel))
 	auth.PATCH("/setting", restScopeMiddleware(model.ScopeAdminAll), adminHandler(updateConfig))
 	auth.POST("/maintenance", restScopeMiddleware(model.ScopeAdminAll), adminHandler(runMaintenance))
 
@@ -503,4 +507,3 @@ func initStaticDirectory() {
 		log.Printf("NEZHA>> Failed to write default install.ps1: %v", err)
 	}
 }
-
