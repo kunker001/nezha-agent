@@ -62,6 +62,8 @@ type ConfigDashboard struct {
 	// GHSA-x6fg-52vr-hj4w：反代部署下 dashboard 的对外域名进程自身看不到，
 	// InstallHost/ListenHost 无法覆盖。运维在此用逗号分隔声明这些对外 host，
 	// 成员便无法注册与之冲突的 NAT 域名抢占路由。
+	EnableAIOps bool `koanf:"enable_ai_ops" json:"enable_ai_ops,omitempty"`
+
 	ReservedHosts string `koanf:"reserved_hosts" json:"reserved_hosts,omitempty"`
 
 	// IP变更提醒
@@ -96,7 +98,8 @@ type Config struct {
 	// mcpEnabled：EnableMCP 的并发安全镜像，kill switch 跨 goroutine 读写走
 	// MCPEnabled()/SetMCPEnabled()。放外层 Config 而非 ConfigDashboard，避免
 	// SettingResponse 按值拷贝 ConfigDashboard 触发 copylocks。
-	mcpEnabled atomic.Bool `koanf:"-" json:"-" yaml:"-"`
+	mcpEnabled   atomic.Bool `koanf:"-" json:"-" yaml:"-"`
+	aiOpsEnabled atomic.Bool `koanf:"-" json:"-" yaml:"-"`
 
 	// oauth2 配置
 	Oauth2 map[string]*Oauth2Config `koanf:"oauth2" json:"oauth2,omitempty"`
@@ -231,6 +234,7 @@ func (c *Config) Read(path string, frontendTemplates []FrontendTemplate) error {
 	}
 
 	c.mcpEnabled.Store(c.EnableMCP)
+	c.aiOpsEnabled.Store(c.EnableAIOps)
 
 	return nil
 }
@@ -248,6 +252,14 @@ func (c *Config) SetMCPEnabled(v bool) {
 }
 
 // Save 保存配置文件
+func (c *Config) AIOpsEnabled() bool {
+	return c.aiOpsEnabled.Load()
+}
+
+func (c *Config) SetAIOpsEnabled(v bool) {
+	c.aiOpsEnabled.Store(v)
+}
+
 func (c *Config) Save() error {
 	return c.save()
 }
@@ -315,6 +327,7 @@ func (c *Config) patchYAMLField(key string, value any) error {
 
 func (c *Config) save() error {
 	c.EnableMCP = c.mcpEnabled.Load()
+	c.EnableAIOps = c.aiOpsEnabled.Load()
 	data, err := yaml.Marshal(c)
 	if err != nil {
 		return err

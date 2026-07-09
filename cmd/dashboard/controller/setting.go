@@ -113,6 +113,8 @@ func updateConfig(c *gin.Context) (any, error) {
 	singleton.Conf.UserTemplate = sf.UserTemplate
 	mcpWasEnabled := singleton.Conf.MCPEnabled()
 	mcpNext := resolveSettingEnableMCP(sf.EnableMCP, mcpWasEnabled)
+	aiOpsNext := resolveSettingEnableAIOps(sf.EnableAIOps, singleton.Conf.AIOpsEnabled())
+	singleton.Conf.SetAIOpsEnabled(aiOpsNext)
 
 	if err := applyEnableMCPTransition(
 		mcpWasEnabled, mcpNext,
@@ -160,6 +162,13 @@ func fireMCPKillSwitch() {
 // the current config to avoid accidentally tripping the kill switch on
 // partial PATCH calls that omit enable_mcp.
 func resolveSettingEnableMCP(formValue *bool, current bool) bool {
+	if formValue == nil {
+		return current
+	}
+	return *formValue
+}
+
+func resolveSettingEnableAIOps(formValue *bool, current bool) bool {
 	if formValue == nil {
 		return current
 	}

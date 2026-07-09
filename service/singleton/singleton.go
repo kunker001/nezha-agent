@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/patrickmn/go-cache"
 	"github.com/glebarez/sqlite"
+	"github.com/patrickmn/go-cache"
 	"gorm.io/gorm"
 	"sigs.k8s.io/yaml"
 
@@ -97,7 +97,8 @@ func InitDBFromPath(path string) error {
 		model.Cron{}, model.Transfer{}, model.ServerGroupServer{},
 		model.NAT{}, model.DDNSProfile{}, model.NotificationGroupNotification{},
 		model.WAF{}, model.Oauth2Bind{}, model.ServerTransfer{}, model.JWTSession{},
-		model.APIToken{}, model.MCPAuditLog{}, model.PortForward{}, model.ServerConnectivityLog{})
+		model.APIToken{}, model.MCPAuditLog{}, model.PortForward{}, model.ServerConnectivityLog{},
+		model.AIModel{}, model.AIConversation{}, model.AIMessage{})
 	if err != nil {
 		return err
 	}
