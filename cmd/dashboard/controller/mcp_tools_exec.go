@@ -101,8 +101,16 @@ func handleServerExec(c *gin.Context, raw json.RawMessage) (any, error) {
 		MaxOutputBytes: args.MaxOutputBytes,
 	}
 
-	timeout := callAgentTimeout(args.TimeoutSeconds, 30)
-	raw2, err := rpc.CallAgent(c.Request.Context(), args.ServerID, model.TaskTypeExec, req, timeout)
+	res, err := runServerExecRequest(c, args.ServerID, req, args.TimeoutSeconds)
+	if err != nil {
+		return nil, err
+	}
+	return *res, nil
+}
+
+func runServerExecRequest(c *gin.Context, serverID uint64, req model.ExecRequest, reqTimeoutSec uint32) (*model.ExecResult, error) {
+	timeout := callAgentTimeout(reqTimeoutSec, 30)
+	raw2, err := rpc.CallAgent(c.Request.Context(), serverID, model.TaskTypeExec, req, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +125,7 @@ func handleServerExec(c *gin.Context, raw json.RawMessage) (any, error) {
 	if res.Error != "" {
 		return nil, errors.New(res.Error)
 	}
-	return res, nil
+	return &res, nil
 }
 
 // callAgentTimeout 给 dashboard 侧 CallAgent 计算等待上限。
