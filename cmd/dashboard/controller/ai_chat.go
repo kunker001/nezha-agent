@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -80,8 +81,13 @@ func aiChat(c *gin.Context) (*aiChatResponse, error) {
 
 	messages := []openAIMessage{
 		{Role: "system", Content: "You are Nezha AI Ops. Use tools before claiming server facts or command results. Keep commands non-interactive and bounded."},
-		{Role: "user", Content: req.Message},
 	}
+	history, err := loadAIConversationContext(convID)
+	if err != nil {
+		return nil, err
+	}
+	messages = append(messages, history...)
+	messages = append(messages, openAIMessage{Role: "user", Content: req.Message})
 	client := newOpenAICompatibleClient(aiModel.BaseURL, apiKey, http.DefaultClient)
 	allowed := newAIServerAllowList(req.ServerIDs)
 	out := &aiChatResponse{ConversationID: convID}
@@ -134,6 +140,21 @@ func aiChat(c *gin.Context) (*aiChatResponse, error) {
 	return out, nil
 }
 
+func loadAIConversationContext(convID uint64) ([]openAIMessage, error) {
+	var rows []model.AIMessage
+	if err := singleton.DB.Where("conversation_id = ? AND role IN ?", convID, []string{"user", "assistant"}).Order("id ASC").Limit(40).Find(&rows).Error; err != nil {
+		return nil, newGormError("%v", err)
+	}
+	out := make([]openAIMessage, 0, len(rows))
+	for _, row := range rows {
+		if strings.TrimSpace(row.Content) == "" {
+			continue
+		}
+		out = append(out, openAIMessage{Role: row.Role, Content: row.Content})
+	}
+	return out, nil
+}
+
 func ensureAIConversation(c *gin.Context, req aiChatRequest, modelID uint64) (uint64, error) {
 	if req.ConversationID != 0 {
 		var existing model.AIConversation
@@ -171,5 +192,6 @@ func persistAIMessage(convID uint64, role, content, toolName, toolCallID string,
 	if err := singleton.DB.Create(&row).Error; err != nil {
 		return newGormError("%v", err)
 	}
+	_ = singleton.DB.Model(&model.AIConversation{}).Where("id = ?", convID).Update("updated_at", time.Now()).Error
 	return nil
 }

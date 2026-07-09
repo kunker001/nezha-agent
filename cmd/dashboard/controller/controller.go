@@ -137,6 +137,9 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.PATCH("/server-group/:id", restScopeMiddleware(model.ScopeServerWrite), commonHandler(updateServerGroup))
 	auth.POST("/batch-delete/server-group", restScopeMiddleware(model.ScopeInventoryDelete), commonHandler(batchDeleteServerGroup))
 	auth.POST("/ai/chat", patForbidden, commonHandler(aiChat))
+	auth.GET("/ai/conversations", patForbidden, commonHandler(listAIConversations))
+	auth.GET("/ai/conversations/:id/messages", patForbidden, commonHandler(listAIConversationMessages))
+	auth.POST("/ai/exec", patForbidden, commonHandler(aiExec))
 
 	// transfer — 严格使用 nezha:transfer 资源族 scope（read/write/delete）。
 	// 注意：曾经计划让 nezha:server:read 兼听只读 transfer，但 restScopeMiddleware

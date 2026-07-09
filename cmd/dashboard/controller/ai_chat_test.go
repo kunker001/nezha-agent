@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -77,6 +78,60 @@ func TestAIChatRejectsPATCaller(t *testing.T) {
 	c.Set(apiTokenCtxKey, &model.APIToken{ID: 1})
 
 	_, err := aiChat(c)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "not accessible by api token")
+}
+
+func TestListAIConversationsFiltersCurrentUserAndModel(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+
+	require.NoError(t, singleton.DB.Create(&model.AIConversation{
+		Common:  model.Common{UserID: 100},
+		ModelID: 1,
+		Title:   "mine",
+	}).Error)
+	require.NoError(t, singleton.DB.Create(&model.AIConversation{
+		Common:  model.Common{UserID: 200},
+		ModelID: 1,
+		Title:   "foreign",
+	}).Error)
+	require.NoError(t, singleton.DB.Create(&model.AIConversation{
+		Common:  model.Common{UserID: 100},
+		ModelID: 2,
+		Title:   "other model",
+	}).Error)
+
+	c := aiChatCtx(t, 100, nil)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/ai/conversations?model_id=1", nil)
+	res, err := listAIConversations(c)
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	require.Equal(t, "mine", res[0].Title)
+}
+
+func TestListAIConversationMessagesRejectsForeignConversation(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+
+	foreign := model.AIConversation{Common: model.Common{UserID: 200}, ModelID: 1, Title: "foreign"}
+	require.NoError(t, singleton.DB.Create(&foreign).Error)
+
+	c := aiChatCtx(t, 100, nil)
+	c.Params = gin.Params{{Key: "id", Value: strconv.FormatUint(foreign.ID, 10)}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/ai/conversations/1/messages", nil)
+	_, err := listAIConversationMessages(c)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "permission denied")
+}
+
+func TestAIExecRejectsPATCaller(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+
+	c := aiChatCtx(t, 100, map[string]any{"server_id": 7, "cmd": "echo"})
+	c.Set(apiTokenCtxKey, &model.APIToken{ID: 1})
+	_, err := aiExec(c)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "not accessible by api token")
 }
