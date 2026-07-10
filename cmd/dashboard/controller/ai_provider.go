@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/nezhahq/nezha/model"
 )
@@ -63,6 +64,10 @@ type openAICompatibleClient struct {
 	httpClient *http.Client
 }
 
+const maxAIProviderResponseBytes = 4 << 20
+
+var defaultAIOpsHTTPClient = &http.Client{Timeout: 2 * time.Minute}
+
 func defaultAIBaseURL(provider string) string {
 	switch provider {
 	case model.AIProviderDeepSeek:
@@ -104,8 +109,18 @@ func (c *openAICompatibleClient) chat(ctx context.Context, payload openAIChatReq
 		msg := strings.ReplaceAll(string(snippet), c.apiKey, "[redacted]")
 		return nil, fmt.Errorf("provider request failed: status %d: %s", resp.StatusCode, strings.TrimSpace(msg))
 	}
+	if resp.ContentLength > maxAIProviderResponseBytes {
+		return nil, fmt.Errorf("provider response exceeds %d byte limit", maxAIProviderResponseBytes)
+	}
+	body, err = io.ReadAll(io.LimitReader(resp.Body, maxAIProviderResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxAIProviderResponseBytes {
+		return nil, fmt.Errorf("provider response exceeds %d byte limit", maxAIProviderResponseBytes)
+	}
 	var out openAIChatResponse
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, err
 	}
 	if len(out.Choices) == 0 {

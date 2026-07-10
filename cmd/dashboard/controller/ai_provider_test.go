@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -60,4 +61,18 @@ func TestOpenAICompatibleClientSanitizesProviderErrors(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "provider request failed: status 401")
 	require.NotContains(t, err.Error(), "sk-secret-value")
+}
+
+func TestOpenAICompatibleClientRejectsOversizedResponse(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(maxAIProviderResponseBytes+1))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	client := newOpenAICompatibleClient(ts.URL, "sk-test", http.DefaultClient)
+	_, err := client.chat(t.Context(), openAIChatRequest{Model: "m", Messages: []openAIMessage{{Role: "user", Content: "x"}}})
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "provider response exceeds")
 }

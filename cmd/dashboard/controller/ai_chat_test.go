@@ -3,9 +3,11 @@ package controller
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -22,9 +24,16 @@ func setupAIChatTest(t *testing.T) func() {
 	originalDB := singleton.DB
 	originalConf := singleton.Conf
 	originalServer := singleton.ServerShared
+	aiOperations.Lock()
+	originalOperations := aiOperations.byConversation
+	aiOperations.byConversation = make(map[uint64]aiActiveOperation)
+	aiOperations.Unlock()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.AIModel{}, &model.AIConversation{}, &model.AIMessage{}))
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, db.AutoMigrate(&model.AIModel{}, &model.AIConversation{}, &model.AIMessage{}, &model.AIToolApproval{}))
 	singleton.DB = db
 	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{JWTSecretKey: "jwt-secret"}}
 	singleton.Conf.SetAIOpsEnabled(true)
@@ -38,6 +47,9 @@ func setupAIChatTest(t *testing.T) func() {
 		singleton.DB = originalDB
 		singleton.Conf = originalConf
 		singleton.ServerShared = originalServer
+		aiOperations.Lock()
+		aiOperations.byConversation = originalOperations
+		aiOperations.Unlock()
 	}
 }
 
@@ -136,6 +148,16 @@ func TestAIExecRejectsPATCaller(t *testing.T) {
 	require.Contains(t, err.Error(), "not accessible by api token")
 }
 
+func TestAIExecBlocksDangerousCommandBeforeRPC(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+
+	c := aiChatCtx(t, 100, map[string]any{"server_id": 7, "cmd": "rm", "args": []string{"-rf", "/"}})
+	_, err := aiExec(c)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "AI safety policy")
+}
+
 func TestAIChatRejectsDisabledModel(t *testing.T) {
 	cleanup := setupAIChatTest(t)
 	defer cleanup()
@@ -145,6 +167,19 @@ func TestAIChatRejectsDisabledModel(t *testing.T) {
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "model not found or disabled")
+}
+
+func TestAIChatRejectsOversizedUserMessage(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+
+	_, err := aiChat(aiChatCtx(t, 100, map[string]any{
+		"model_id": 1,
+		"message":  strings.Repeat("x", maxAIUserMessageBytes+1),
+	}))
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "message exceeds")
 }
 
 func TestAIChatReturnsAssistantAnswerAndPersistsMessages(t *testing.T) {
@@ -165,6 +200,160 @@ func TestAIChatReturnsAssistantAnswerAndPersistsMessages(t *testing.T) {
 	var count int64
 	require.NoError(t, singleton.DB.Model(&model.AIMessage{}).Where("conversation_id = ?", res.ConversationID).Count(&count).Error)
 	require.Equal(t, int64(2), count)
+}
+
+func TestAIChatSendsCurrentUserMessageOnce(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload openAIChatRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		count := 0
+		for _, message := range payload.Messages {
+			if message.Role == "user" && message.Content == "hello once" {
+				count++
+			}
+		}
+		require.Equal(t, 1, count)
+		_ = json.NewEncoder(w).Encode(openAIChatResponse{Choices: []openAIChoice{{Message: openAIMessage{Role: "assistant", Content: "ok"}}}})
+	}))
+	defer ts.Close()
+	modelID := createEncryptedAIModelForTest(t, ts.URL, true)
+
+	_, err := aiChat(aiChatCtx(t, 100, map[string]any{"model_id": modelID, "message": "hello once"}))
+	require.NoError(t, err)
+}
+
+func TestAIChatConfirmModeReturnsApprovalWithoutExecuting(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(openAIChatResponse{Choices: []openAIChoice{{Message: openAIMessage{
+			Role: "assistant",
+			ToolCalls: []openAIToolCall{{
+				ID:   "call-confirm",
+				Type: "function",
+				Function: openAIToolCallFunc{
+					Name:      "server.exec",
+					Arguments: `{"server_id":7,"cmd":"echo","args":["hello"]}`,
+				},
+			}},
+		}}}})
+	}))
+	defer ts.Close()
+	modelID := createEncryptedAIModelForTest(t, ts.URL, true)
+
+	res, err := aiChat(aiChatCtx(t, 100, map[string]any{"model_id": modelID, "message": "say hello"}))
+
+	require.NoError(t, err)
+	require.Equal(t, "approval_required", res.Status)
+	require.Equal(t, "confirm", res.PermissionMode)
+	require.Len(t, res.ToolCalls, 1)
+	require.True(t, res.ToolCalls[0].RequiresApproval)
+	require.Equal(t, "approval_required", res.ToolCalls[0].Status)
+	require.NotZero(t, res.ToolCalls[0].ApprovalID)
+	require.Nil(t, res.ToolCalls[0].Result)
+	var approval model.AIToolApproval
+	require.NoError(t, singleton.DB.First(&approval, res.ToolCalls[0].ApprovalID).Error)
+	require.Equal(t, model.AIToolApprovalPending, approval.Status)
+}
+
+func TestAIChatObserverModeHidesExecTool(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload openAIChatRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		for _, tool := range payload.Tools {
+			require.NotEqual(t, "server.exec", tool.Function.Name)
+		}
+		_ = json.NewEncoder(w).Encode(openAIChatResponse{Choices: []openAIChoice{{Message: openAIMessage{Role: "assistant", Content: "observed"}}}})
+	}))
+	defer ts.Close()
+	modelID := createEncryptedAIModelForTest(t, ts.URL, true)
+
+	res, err := aiChat(aiChatCtx(t, 100, map[string]any{
+		"model_id": modelID, "message": "inspect", "permission_mode": "observer",
+	}))
+
+	require.NoError(t, err)
+	require.Equal(t, "observer", res.PermissionMode)
+}
+
+func TestAIChatPersistsAndReplaysToolHistory(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+	requestCount := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		var payload openAIChatRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		if requestCount == 1 {
+			_ = json.NewEncoder(w).Encode(openAIChatResponse{Choices: []openAIChoice{{Message: openAIMessage{
+				Role: "assistant",
+				ToolCalls: []openAIToolCall{{
+					ID: "call-list", Type: "function",
+					Function: openAIToolCallFunc{Name: "server.list", Arguments: `{}`},
+				}},
+			}}}})
+			return
+		}
+		hasAssistantCall, hasToolResult := false, false
+		for _, message := range payload.Messages {
+			hasAssistantCall = hasAssistantCall || message.Role == "assistant" && len(message.ToolCalls) == 1 && message.ToolCalls[0].ID == "call-list"
+			hasToolResult = hasToolResult || message.Role == "tool" && message.ToolCallID == "call-list"
+		}
+		require.True(t, hasAssistantCall)
+		require.True(t, hasToolResult)
+		answer := "done"
+		if requestCount == 3 {
+			answer = "followed"
+		}
+		_ = json.NewEncoder(w).Encode(openAIChatResponse{Choices: []openAIChoice{{Message: openAIMessage{Role: "assistant", Content: answer}}}})
+	}))
+	defer ts.Close()
+	modelID := createEncryptedAIModelForTest(t, ts.URL, true)
+
+	res, err := aiChat(aiChatCtx(t, 100, map[string]any{
+		"model_id": modelID, "message": "list", "permission_mode": "auto",
+	}))
+
+	require.NoError(t, err)
+	require.Equal(t, "done", res.Answer)
+	require.Equal(t, 2, requestCount)
+	var assistantToolRows int64
+	require.NoError(t, singleton.DB.Model(&model.AIMessage{}).
+		Where("conversation_id = ? AND role = ? AND tool_calls_json <> ''", res.ConversationID, "assistant").
+		Count(&assistantToolRows).Error)
+	require.Equal(t, int64(1), assistantToolRows)
+
+	followUp, err := aiChat(aiChatCtx(t, 100, map[string]any{
+		"model_id": modelID, "conversation_id": res.ConversationID, "message": "what next", "permission_mode": "auto",
+	}))
+	require.NoError(t, err)
+	require.Equal(t, "followed", followUp.Answer)
+	require.Equal(t, 3, requestCount)
+}
+
+func TestLoadAIConversationContextKeepsNewestRows(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+
+	conv := model.AIConversation{Common: model.Common{UserID: 100}, ModelID: 1, Title: "context"}
+	require.NoError(t, singleton.DB.Create(&conv).Error)
+	for i := 0; i < maxAIContextRows+5; i++ {
+		require.NoError(t, singleton.DB.Create(&model.AIMessage{
+			ConversationID: conv.ID,
+			Role:           "user",
+			Content:        fmt.Sprintf("message-%d", i),
+		}).Error)
+	}
+
+	history, err := loadAIConversationContext(conv.ID)
+	require.NoError(t, err)
+	require.Len(t, history, maxAIContextRows)
+	require.Equal(t, "message-5", history[0].Content)
+	require.Equal(t, fmt.Sprintf("message-%d", maxAIContextRows+4), history[len(history)-1].Content)
 }
 
 func TestAIChatRejectsForeignConversationID(t *testing.T) {

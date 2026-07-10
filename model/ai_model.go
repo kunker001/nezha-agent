@@ -74,22 +74,28 @@ type AIModelUpdateRequest struct {
 
 type AIConversation struct {
 	Common
-	ModelID   uint64 `gorm:"index" json:"model_id"`
-	Title     string `gorm:"type:varchar(128)" json:"title,omitempty"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ModelID             uint64    `gorm:"index" json:"model_id"`
+	Title               string    `gorm:"type:varchar(128)" json:"title,omitempty"`
+	ActiveTurnID        string    `gorm:"type:varchar(64);index" json:"-"`
+	ActiveTurnExpiresAt time.Time `gorm:"index" json:"-"`
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 func (AIConversation) TableName() string { return "ai_conversations" }
 
 type AIMessage struct {
-	ID             uint64    `gorm:"primaryKey" json:"id"`
-	ConversationID uint64    `gorm:"index" json:"conversation_id"`
-	Role           string    `gorm:"type:varchar(16);index" json:"role"`
-	Content        string    `gorm:"type:text" json:"content,omitempty"`
-	ToolName       string    `gorm:"type:varchar(64)" json:"tool_name,omitempty"`
-	ToolCallID     string    `gorm:"type:varchar(128)" json:"tool_call_id,omitempty"`
-	ToolArgsJSON   string    `gorm:"type:text" json:"tool_args_json,omitempty"`
+	ID             uint64 `gorm:"primaryKey" json:"id"`
+	ConversationID uint64 `gorm:"index" json:"conversation_id"`
+	Role           string `gorm:"type:varchar(16);index" json:"role"`
+	Content        string `gorm:"type:text" json:"content,omitempty"`
+	ToolName       string `gorm:"type:varchar(64)" json:"tool_name,omitempty"`
+	ToolCallID     string `gorm:"type:varchar(128)" json:"tool_call_id,omitempty"`
+	ToolArgsJSON   string `gorm:"type:text" json:"tool_args_json,omitempty"`
+	// ToolCallsJSON stores the complete assistant tool-call array. Keeping the
+	// original assistant message is required to replay a valid OpenAI-compatible
+	// conversation before the matching role=tool messages.
+	ToolCallsJSON  string    `gorm:"type:text" json:"tool_calls_json,omitempty"`
 	ToolResultJSON string    `gorm:"type:text" json:"tool_result_json,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 }

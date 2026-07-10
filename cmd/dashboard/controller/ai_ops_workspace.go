@@ -27,6 +27,7 @@ type aiMessageView struct {
 	ToolName       string    `json:"tool_name,omitempty"`
 	ToolCallID     string    `json:"tool_call_id,omitempty"`
 	ToolArgsJSON   string    `json:"tool_args_json,omitempty"`
+	ToolCallsJSON  string    `json:"tool_calls_json,omitempty"`
 	ToolResultJSON string    `json:"tool_result_json,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 }
@@ -86,6 +87,7 @@ func listAIConversationMessages(c *gin.Context) ([]aiMessageView, error) {
 			ToolName:       row.ToolName,
 			ToolCallID:     row.ToolCallID,
 			ToolArgsJSON:   row.ToolArgsJSON,
+			ToolCallsJSON:  row.ToolCallsJSON,
 			ToolResultJSON: row.ToolResultJSON,
 			CreatedAt:      row.CreatedAt,
 		})
@@ -109,6 +111,9 @@ func aiExec(c *gin.Context) (*model.ExecResult, error) {
 	}
 	if args.Cmd == "" {
 		return nil, errMCPInvalidArgs("cmd required")
+	}
+	if err := checkAIExecSafety(args); err != nil {
+		return nil, err
 	}
 	srv, err := requireDashboardServerAccess(c, args.ServerID)
 	if err != nil {

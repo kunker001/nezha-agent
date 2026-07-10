@@ -130,4 +130,12 @@
 //	POST   /api/v1/api-tokens
 //	DELETE /api/v1/api-tokens/{id}
 //	POST   /api/v1/ai/chat
+//	POST   /api/v1/ai/chat/stream
+//	GET    /api/v1/ai/conversations
+//	GET    /api/v1/ai/conversations/{id}/messages
+//	GET    /api/v1/ai/conversations/{id}/approvals
+//	GET    /api/v1/ai/conversations/{id}/operation
+//	POST   /api/v1/ai/conversations/{id}/cancel
+//	POST   /api/v1/ai/approvals/{id}
+//	POST   /api/v1/ai/exec
 package controller

@@ -28,7 +28,7 @@ func newAIServerAllowList(ids []uint64) aiServerAllowList {
 }
 
 func (a aiServerAllowList) allows(id uint64) bool {
-	if len(a) == 0 {
+	if a == nil {
 		return true
 	}
 	_, ok := a[id]
@@ -72,6 +72,9 @@ func aiToolDefinitions() []openAITool {
 }
 
 func runAITool(c *gin.Context, allowed aiServerAllowList, name string, raw json.RawMessage) (any, error) {
+	if singleton.Conf != nil && !singleton.Conf.AIOpsEnabled() {
+		return nil, errors.New("AI ops is disabled")
+	}
 	switch name {
 	case "server.list":
 		return runAIToolServerList(c, allowed, raw)
@@ -129,24 +132,8 @@ func runAIToolServerList(c *gin.Context, allowed aiServerAllowList, raw json.Raw
 }
 
 func runAIToolServerExec(c *gin.Context, allowed aiServerAllowList, raw json.RawMessage) (any, error) {
-	var args execArgs
-	if err := decodeToolArgs(raw, &args); err != nil {
-		return nil, err
-	}
-	if args.TimeoutSeconds > mcpExecMaxTimeoutSec {
-		return nil, errMCPInvalidArgs("timeout_seconds out of range; must be 1..300")
-	}
-	if args.Cmd == "" {
-		return nil, errMCPInvalidArgs("cmd required")
-	}
-	if !allowed.allows(args.ServerID) {
-		return nil, errMCPPermDenied
-	}
-	srv, err := requireDashboardServerAccess(c, args.ServerID)
+	args, err := validateAIExecProposal(c, allowed, raw)
 	if err != nil {
-		return nil, err
-	}
-	if err := requireAgentSupportsMCP(srv); err != nil {
 		return nil, err
 	}
 	res, err := runServerExecRequest(c, args.ServerID, model.ExecRequest{
@@ -162,6 +149,33 @@ func runAIToolServerExec(c *gin.Context, allowed aiServerAllowList, raw json.Raw
 		return nil, err
 	}
 	return *res, nil
+}
+
+func validateAIExecProposal(c *gin.Context, allowed aiServerAllowList, raw json.RawMessage) (execArgs, error) {
+	var args execArgs
+	if err := decodeToolArgs(raw, &args); err != nil {
+		return execArgs{}, err
+	}
+	if args.TimeoutSeconds > mcpExecMaxTimeoutSec {
+		return execArgs{}, errMCPInvalidArgs("timeout_seconds out of range; must be 1..300")
+	}
+	if args.Cmd == "" {
+		return execArgs{}, errMCPInvalidArgs("cmd required")
+	}
+	if err := checkAIExecSafety(args); err != nil {
+		return execArgs{}, err
+	}
+	if !allowed.allows(args.ServerID) {
+		return execArgs{}, errMCPPermDenied
+	}
+	srv, err := requireDashboardServerAccess(c, args.ServerID)
+	if err != nil {
+		return execArgs{}, err
+	}
+	if err := requireAgentSupportsMCP(srv); err != nil {
+		return execArgs{}, err
+	}
+	return args, nil
 }
 
 func requireDashboardServerAccess(c *gin.Context, serverID uint64) (*model.Server, error) {
