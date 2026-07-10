@@ -1,0 +1,24 @@
+.git
+.github
+.idea
+.vscode
+
+# Runtime state must never be sent to the builder.
+data/*
+!data/static/
+!data/static/**
+
+# Generated source-build assets are fetched/generated inside the image.
+cmd/dashboard/*-dist
+cmd/dashboard/docs
+
+# Keep release binaries while excluding local and unrelated build outputs.
+dist/*
+!dist/dashboard-linux-amd64
+!dist/dashboard-linux-arm64
+!dist/dashboard-linux-s390x
+
+*.db
+*.log
+*.out
+*.exe

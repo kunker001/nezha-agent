@@ -27,14 +27,41 @@ download_and_extract() {
   popd || exit
 }
 
-count=$(yq eval '. | length' "$TEMPLATES_FILE")
+list_templates() {
+  if command -v yq >/dev/null 2>&1; then
+    local count
+    count=$(yq eval '. | length' "$TEMPLATES_FILE")
 
-for i in $(seq 0 $(("$count"-1))); do
-  path=$(yq -r ".[$i].path" "$TEMPLATES_FILE")
-  repository=$(yq -r ".[$i].repository" "$TEMPLATES_FILE")
-  version=$(yq -r ".[$i].version" "$TEMPLATES_FILE")
+    for ((i = 0; i < count; i++)); do
+      printf '%s\t%s\t%s\n' \
+        "$(yq -r ".[${i}].path" "$TEMPLATES_FILE")" \
+        "$(yq -r ".[${i}].repository" "$TEMPLATES_FILE")" \
+        "$(yq -r ".[${i}].version" "$TEMPLATES_FILE")"
+    done
+    return
+  fi
 
+  # Alpine does not expose Mike Farah's yq consistently on every target
+  # architecture. This parser covers this project's small, stable schema.
+  awk '
+    function value(line) {
+      sub(/^[^:]+:[[:space:]]*/, "", line)
+      gsub(/^"|"$/, "", line)
+      return line
+    }
+    /^- path:/       { path = value($0) }
+    /^  repository:/ { repository = value($0) }
+    /^  version:/ {
+      version = value($0)
+      if (path != "" && repository != "" && version != "") {
+        print path "\t" repository "\t" version
+      }
+    }
+  ' "$TEMPLATES_FILE"
+}
+
+while IFS=$'\t' read -r path repository version; do
   if [[ -n $path && -n $repository && -n $version ]]; then
     download_and_extract "$repository" "$version" "$ROOT_DIR/cmd/dashboard/$path"
   fi
-done
+done < <(list_templates)

@@ -3,6 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        BINARY_STAGE: source
+        VERSION: dev
     container_name: nezha-dashboard
     restart: always
     ports:
