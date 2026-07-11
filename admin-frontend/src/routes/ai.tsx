@@ -10,7 +10,6 @@ import {
     listAIConversationMessages,
     listAIConversations,
     listAIModels,
-    parseAIServerIDsInput,
     updateAIModel,
 } from "@/api/ai"
 import { getServers } from "@/api/server"
@@ -52,6 +51,7 @@ import {
     RefreshCw,
     Send,
     Server,
+    SlidersHorizontal,
     Trash2,
     Wifi,
     WifiOff,
@@ -120,7 +120,8 @@ export default function AIPage() {
     const selectedModel = enabledModels.find((model) => String(model.id) === selectedModelID)
 
     useEffect(() => {
-        if (selectedModelID && enabledModels.some((model) => String(model.id) === selectedModelID)) return
+        if (selectedModelID && enabledModels.some((model) => String(model.id) === selectedModelID))
+            return
         if (enabledModels.length > 0) {
             setSelectedModelID(String(enabledModels[0].id))
         }
@@ -163,13 +164,17 @@ export default function AIPage() {
                     <Bot className="h-5 w-5 shrink-0" />
                     <div className="min-w-0">
                         <h2 className="text-lg font-semibold">{t("AIOps")}</h2>
-                        <div className="truncate text-xs text-muted-foreground">{t("AIOpsWorkspaceHint")}</div>
+                        <div className="truncate text-xs text-muted-foreground">
+                            {t("AIOpsWorkspaceHint")}
+                        </div>
                     </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     <Select value={selectedModelID} onValueChange={setSelectedModelID}>
                         <SelectTrigger className="w-72">
-                            <SelectValue placeholder={isLoading ? t("Loading") : t("SelectAIModel")} />
+                            <SelectValue
+                                placeholder={isLoading ? t("Loading") : t("SelectAIModel")}
+                            />
                         </SelectTrigger>
                         <SelectContent>
                             {enabledModels.map((model) => (
@@ -185,7 +190,11 @@ export default function AIPage() {
                         </Button>
                     )}
                     {selectedModel && (
-                        <Button variant="destructive" size="sm" onClick={() => handleDelete(selectedModel)}>
+                        <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDelete(selectedModel)}
+                        >
                             <Trash2 className="h-4 w-4" />
                         </Button>
                     )}
@@ -229,7 +238,8 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
     const [conversationID, setConversationID] = useState<number | undefined>()
     const [lines, setLines] = useState<ChatLine[]>([])
     const [message, setMessage] = useState("")
-    const [serverIDs, setServerIDs] = useState("")
+    const { data: servers } = useSWR<ModelServer[]>("/api/v1/server", getServers)
+    const [selectedServerIDs, setSelectedServerIDs] = useState<number[]>([])
     const [maxToolRounds, setMaxToolRounds] = useState("4")
     const [submitting, setSubmitting] = useState(false)
 
@@ -264,11 +274,6 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
             toast(t("Error"), { description: t("AIMessageRequired") })
             return
         }
-        const parsed = parseAIServerIDsInput(serverIDs)
-        if (!parsed.ok) {
-            toast(t("Error"), { description: t("ApiTokenServersInvalid") })
-            return
-        }
         const rounds = Number(maxToolRounds)
         if (!Number.isInteger(rounds) || rounds < 1 || rounds > 8) {
             toast(t("Error"), { description: t("AIMaxToolRoundsInvalid") })
@@ -282,17 +287,17 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
                 model_id: modelID,
                 conversation_id: conversationID,
                 message: prompt,
-                server_ids: parsed.value,
+                server_ids: selectedServerIDs,
                 max_tool_rounds: rounds,
             })
             setConversationID(res.conversation_id)
             setLines((cur) => [
                 ...cur,
-                ...((res.tool_calls ?? []).map((call, idx) => ({
+                ...(res.tool_calls ?? []).map((call, idx) => ({
                     id: `tool-${Date.now()}-${idx}`,
                     role: "tool" as const,
                     content: JSON.stringify(call, null, 2),
-                }))),
+                })),
                 {
                     id: `assistant-${Date.now()}`,
                     role: "assistant",
@@ -303,7 +308,10 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
             setMessage("")
             await mutateConversations()
         } catch (e: any) {
-            setLines((cur) => [...cur, { id: `error-${Date.now()}`, role: "assistant", content: e.message }])
+            setLines((cur) => [
+                ...cur,
+                { id: `error-${Date.now()}`, role: "assistant", content: e.message },
+            ])
             toast(t("Error"), { description: e.message })
         } finally {
             setSubmitting(false)
@@ -335,15 +343,21 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
                     </div>
                     <div className="h-[calc(100%-2.5rem)] overflow-y-auto p-2">
                         {isLoading ? (
-                            <div className="p-2 text-xs text-muted-foreground">{t("Loading")}...</div>
+                            <div className="p-2 text-xs text-muted-foreground">
+                                {t("Loading")}...
+                            </div>
                         ) : !conversations?.length ? (
-                            <div className="p-2 text-xs text-muted-foreground">{t("NoResults")}</div>
+                            <div className="p-2 text-xs text-muted-foreground">
+                                {t("NoResults")}
+                            </div>
                         ) : (
                             conversations.map((conversation) => (
                                 <button
                                     key={conversation.id}
                                     className={`mb-1 w-full rounded-md px-2 py-2 text-left text-xs hover:bg-secondary ${
-                                        conversationID === conversation.id ? "bg-secondary text-primary" : ""
+                                        conversationID === conversation.id
+                                            ? "bg-secondary text-primary"
+                                            : ""
                                     }`}
                                     onClick={() => loadConversation(conversation)}
                                 >
@@ -373,20 +387,100 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
                         )}
                     </div>
                     <div className="border-t p-3">
-                        <div className="mb-2 grid grid-cols-1 gap-2">
-                            <Input
-                                placeholder={t("ApiTokenServerIDsPlaceholder")}
-                                value={serverIDs}
-                                onChange={(e) => setServerIDs(e.target.value)}
-                            />
-                            <Input
-                                type="number"
-                                min={1}
-                                max={8}
-                                value={maxToolRounds}
-                                onChange={(e) => setMaxToolRounds(e.target.value)}
-                            />
-                        </div>
+                        <details className="group mb-3 rounded-md border bg-muted/20">
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
+                                <span className="flex items-center gap-2 font-medium">
+                                    <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
+                                    {t("AIOpsScopeAndLimits")}
+                                </span>
+                                <span className="text-right text-xs text-muted-foreground">
+                                    {selectedServerIDs.length > 0
+                                        ? t("AIOpsSelectedServers", {
+                                              count: selectedServerIDs.length,
+                                          })
+                                        : t("AIOpsAllServers")}
+                                    {` · ${t("AIOpsSteps", { count: maxToolRounds })}`}
+                                </span>
+                            </summary>
+                            <div className="grid gap-4 border-t p-3 lg:grid-cols-2">
+                                <div className="space-y-2">
+                                    <div>
+                                        <Label>{t("AIOpsTargetServers")}</Label>
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            {t("AIOpsTargetServersHint")}
+                                        </p>
+                                    </div>
+                                    <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border bg-background p-2">
+                                        {!servers?.length ? (
+                                            <div className="px-1 py-2 text-xs text-muted-foreground">
+                                                {t("NoResults")}
+                                            </div>
+                                        ) : (
+                                            servers.map((server) => {
+                                                const checked = selectedServerIDs.includes(
+                                                    server.id,
+                                                )
+                                                return (
+                                                    <label
+                                                        key={server.id}
+                                                        className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-sm hover:bg-muted"
+                                                    >
+                                                        <Checkbox
+                                                            checked={checked}
+                                                            onCheckedChange={(value) =>
+                                                                setSelectedServerIDs((current) =>
+                                                                    value === true
+                                                                        ? [...current, server.id]
+                                                                        : current.filter(
+                                                                              (id) =>
+                                                                                  id !== server.id,
+                                                                          ),
+                                                                )
+                                                            }
+                                                        />
+                                                        <Server className="h-3.5 w-3.5 text-muted-foreground" />
+                                                        <span className="truncate">
+                                                            {server.name}
+                                                        </span>
+                                                    </label>
+                                                )
+                                            })
+                                        )}
+                                    </div>
+                                    {selectedServerIDs.length > 0 && (
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 px-2 text-xs"
+                                            onClick={() => setSelectedServerIDs([])}
+                                        >
+                                            {t("AIOpsClearServerSelection")}
+                                        </Button>
+                                    )}
+                                </div>
+                                <div className="space-y-2">
+                                    <div>
+                                        <Label>{t("AIOpsMaxSteps")}</Label>
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            {t("AIOpsMaxStepsHint")}
+                                        </p>
+                                    </div>
+                                    <Select value={maxToolRounds} onValueChange={setMaxToolRounds}>
+                                        <SelectTrigger>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {[1, 2, 4, 6, 8].map((value) => (
+                                                <SelectItem key={value} value={String(value)}>
+                                                    {t("AIOpsSteps", { count: value })}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            </div>
+                        </details>
                         <div className="flex gap-2">
                             <Textarea
                                 className="min-h-24 resize-y"
@@ -394,7 +488,11 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
                                 value={message}
                                 onChange={(e) => setMessage(e.target.value)}
                             />
-                            <Button className="self-end" onClick={submit} disabled={submitting || !modelID}>
+                            <Button
+                                className="self-end"
+                                onClick={submit}
+                                disabled={submitting || !modelID}
+                            >
                                 <Send className="h-4 w-4" />
                             </Button>
                         </div>
@@ -425,7 +523,9 @@ function ChatBubble({ line }: { line: ChatLine }) {
                 </div>
                 {line.reasoning && (
                     <details className="mb-2 rounded border bg-muted/40 px-2 py-1.5">
-                        <summary className="cursor-pointer text-xs font-medium">{t("AIReasoning")}</summary>
+                        <summary className="cursor-pointer text-xs font-medium">
+                            {t("AIReasoning")}
+                        </summary>
                         <div className="mt-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">
                             {line.reasoning}
                         </div>
@@ -442,8 +542,7 @@ function LiveTerminalPanel({ initialServerID }: { initialServerID?: string }) {
     const { data: servers } = useSWR<ModelServer[]>("/api/v1/server", getServers)
     const [serverID, setServerID] = useState(initialServerID || "")
     const [connectionAttempt, setConnectionAttempt] = useState(0)
-    const [connectionState, setConnectionState] =
-        useState<TerminalConnectionState>("disconnected")
+    const [connectionState, setConnectionState] = useState<TerminalConnectionState>("disconnected")
     const [sessionClosed, setSessionClosed] = useState(false)
     const terminalContainerRef = useRef<HTMLDivElement>(null)
     const serverOptions = useMemo(() => servers ?? [], [servers])
@@ -476,7 +575,9 @@ function LiveTerminalPanel({ initialServerID }: { initialServerID?: string }) {
                         <TerminalStatus state={connectionState} />
                     </div>
                     <div className="truncate text-xs text-muted-foreground">
-                        {selectedServer ? `#${selectedServer.id} ${selectedServer.name}` : t("AISSHTerminalHint")}
+                        {selectedServer
+                            ? `#${selectedServer.id} ${selectedServer.name}`
+                            : t("AISSHTerminalHint")}
                     </div>
                 </div>
                 <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
@@ -492,13 +593,33 @@ function LiveTerminalPanel({ initialServerID }: { initialServerID?: string }) {
                             ))}
                         </SelectContent>
                     </Select>
-                    <Button variant="outline" size="icon" title={t("AITerminalReconnect")} aria-label={t("AITerminalReconnect")} onClick={reconnect} disabled={!serverID}>
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        title={t("AITerminalReconnect")}
+                        aria-label={t("AITerminalReconnect")}
+                        onClick={reconnect}
+                        disabled={!serverID}
+                    >
                         <RefreshCw className="h-4 w-4" />
                     </Button>
-                    <Button variant="outline" size="icon" title={t("AITerminalFullscreen")} aria-label={t("AITerminalFullscreen")} onClick={() => terminalContainerRef.current?.requestFullscreen()}>
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        title={t("AITerminalFullscreen")}
+                        aria-label={t("AITerminalFullscreen")}
+                        onClick={() => terminalContainerRef.current?.requestFullscreen()}
+                    >
                         <Expand className="h-4 w-4" />
                     </Button>
-                    <Button variant="outline" size="icon" title={t("AITerminalOpenStandalone")} aria-label={t("AITerminalOpenStandalone")} onClick={() => window.open(`/dashboard/terminal/${serverID}`, "_blank")} disabled={!serverID}>
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        title={t("AITerminalOpenStandalone")}
+                        aria-label={t("AITerminalOpenStandalone")}
+                        onClick={() => window.open(`/dashboard/terminal/${serverID}`, "_blank")}
+                        disabled={!serverID}
+                    >
                         <ExternalLink className="h-4 w-4" />
                     </Button>
                 </div>
@@ -515,8 +636,13 @@ function LiveTerminalPanel({ initialServerID }: { initialServerID?: string }) {
                 ) : (
                     <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-400">
                         {serverID ? (
-                            <><LoaderCircle className="h-4 w-4 animate-spin" />{t("AITerminalConnecting")}</>
-                        ) : t("Results.SelectServer")}
+                            <>
+                                <LoaderCircle className="h-4 w-4 animate-spin" />
+                                {t("AITerminalConnecting")}
+                            </>
+                        ) : (
+                            t("Results.SelectServer")
+                        )}
                     </div>
                 )}
                 {sessionClosed && (
@@ -540,8 +666,20 @@ function TerminalStatus({ state }: { state: TerminalConnectionState }) {
     const connecting = state === "connecting"
     return (
         <Badge variant="outline" className="gap-1.5 font-normal">
-            {connecting ? <LoaderCircle className="h-3 w-3 animate-spin" /> : connected ? <Wifi className="h-3 w-3 text-emerald-500" /> : <WifiOff className="h-3 w-3 text-red-500" />}
-            {t(connecting ? "AITerminalConnecting" : connected ? "AITerminalConnected" : "AITerminalDisconnected")}
+            {connecting ? (
+                <LoaderCircle className="h-3 w-3 animate-spin" />
+            ) : connected ? (
+                <Wifi className="h-3 w-3 text-emerald-500" />
+            ) : (
+                <WifiOff className="h-3 w-3 text-red-500" />
+            )}
+            {t(
+                connecting
+                    ? "AITerminalConnecting"
+                    : connected
+                      ? "AITerminalConnected"
+                      : "AITerminalDisconnected",
+            )}
         </Badge>
     )
 }
@@ -637,12 +775,19 @@ function AIModelDialog({
                 <div className="grid gap-4 py-2">
                     <div className="grid gap-2">
                         <Label htmlFor="ai-name">{t("Name")}</Label>
-                        <Input id="ai-name" value={value.name} onChange={(e) => setField("name", e.target.value)} />
+                        <Input
+                            id="ai-name"
+                            value={value.name}
+                            onChange={(e) => setField("name", e.target.value)}
+                        />
                     </div>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div className="grid gap-2">
                             <Label>{t("Provider")}</Label>
-                            <Select value={value.provider} onValueChange={(v) => setField("provider", v as AIProvider)}>
+                            <Select
+                                value={value.provider}
+                                onValueChange={(v) => setField("provider", v as AIProvider)}
+                            >
                                 <SelectTrigger>
                                     <SelectValue />
                                 </SelectTrigger>
@@ -669,7 +814,11 @@ function AIModelDialog({
                         <Label htmlFor="ai-base-url">{t("AIBaseURL")}</Label>
                         <Input
                             id="ai-base-url"
-                            placeholder={value.provider === "deepseek" ? DEFAULT_DEEPSEEK_BASE_URL : "https://api.example.com/v1"}
+                            placeholder={
+                                value.provider === "deepseek"
+                                    ? DEFAULT_DEEPSEEK_BASE_URL
+                                    : "https://api.example.com/v1"
+                            }
                             value={value.baseURL}
                             onChange={(e) => setField("baseURL", e.target.value)}
                         />
@@ -685,7 +834,10 @@ function AIModelDialog({
                         />
                     </div>
                     <label className="flex items-center gap-2 text-sm">
-                        <Checkbox checked={value.enabled} onCheckedChange={(checked) => setField("enabled", checked === true)} />
+                        <Checkbox
+                            checked={value.enabled}
+                            onCheckedChange={(checked) => setField("enabled", checked === true)}
+                        />
                         {t("Enable")}
                     </label>
                 </div>
