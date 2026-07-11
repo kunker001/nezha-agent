@@ -4,6 +4,20 @@ set -euo pipefail
 
 ROOT_DIR="$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
 TEMPLATES_FILE="$ROOT_DIR/service/singleton/frontend-templates.yaml"
+SKIP_FRONTEND_PATHS="${SKIP_FRONTEND_PATHS:-}"
+
+should_skip() {
+  local candidate="$1"
+  local path
+
+  for path in ${SKIP_FRONTEND_PATHS//,/ }; do
+    if [[ "$path" == "$candidate" ]]; then
+      return 0
+    fi
+  done
+
+  return 1
+}
 
 download_and_extract() {
   local repository="$1"
@@ -62,6 +76,11 @@ list_templates() {
 
 while IFS=$'\t' read -r path repository version; do
   if [[ -n $path && -n $repository && -n $version ]]; then
+    if should_skip "$path"; then
+      echo "Skipping frontend path: $path"
+      continue
+    fi
+
     download_and_extract "$repository" "$version" "$ROOT_DIR/cmd/dashboard/$path"
   fi
 done < <(list_templates)

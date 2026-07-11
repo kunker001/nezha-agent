@@ -1,7 +1,16 @@
 # syntax=docker/dockerfile:1.7
 
 ARG GO_VERSION=1.26
+ARG NODE_VERSION=24
 ARG BINARY_STAGE=prebuilt
+
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS admin-frontend
+
+WORKDIR /src/admin-frontend
+COPY admin-frontend/package.json admin-frontend/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY admin-frontend/ ./
+RUN npm run build
 
 # Use BINARY_STAGE=source for local source builds. The prebuilt default keeps
 # the release workflow compatible with GoReleaser's architecture artifacts.
@@ -18,7 +27,8 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 COPY . .
-RUN ./script/fetch-frontends.sh
+RUN SKIP_FRONTEND_PATHS=admin-dist ./script/fetch-frontends.sh
+COPY --from=admin-frontend /src/admin-frontend/dist ./cmd/dashboard/admin-dist
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go run github.com/swaggo/swag/cmd/swag@v1.16.6 init \
