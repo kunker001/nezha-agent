@@ -23,6 +23,7 @@ import (
 // version-driven rotation in RotateJWTSecretKeyIfNeeded is skipped so that
 // rotation is fully controlled by the operator / KMS.
 const JWTSecretEnvKey = "NZ_JWTSECRETKEY" // #nosec G101 -- environment variable name, not a hardcoded secret value.
+const AIOpsEnvKey = "NZ_ENABLE_AI_OPS"
 
 const (
 	ConfigUsePeerIP                     = "NZ::Use-Peer-IP"
@@ -162,6 +163,12 @@ func (c *Config) Read(path string, frontendTemplates []FrontendTemplate) error {
 	err = c.k.UnmarshalWithConf("", c, koanfConf(c))
 	if err != nil {
 		return err
+	}
+	if raw, ok := os.LookupEnv(AIOpsEnvKey); ok {
+		c.EnableAIOps, err = strconv.ParseBool(raw)
+		if err != nil {
+			return err
+		}
 	}
 
 	if c.ListenPort == 0 {

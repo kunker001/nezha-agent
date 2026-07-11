@@ -8,6 +8,8 @@ services:
         VERSION: dev
     container_name: nezha-dashboard
     restart: always
+    environment:
+      NZ_ENABLE_AI_OPS: "true"
     ports:
       - "8008:8008"
     volumes:
