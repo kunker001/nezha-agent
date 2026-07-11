@@ -8,9 +8,9 @@ services:
         VERSION: dev
     container_name: nezha-dashboard
     restart: always
+    network_mode: host
     environment:
       NZ_ENABLE_AI_OPS: "true"
-    ports:
-      - "8008:8008"
+      NZ_LISTEN_PORT: "8009"
     volumes:
       - "./data:/dashboard/data"

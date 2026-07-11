@@ -24,6 +24,7 @@ import (
 // rotation is fully controlled by the operator / KMS.
 const JWTSecretEnvKey = "NZ_JWTSECRETKEY" // #nosec G101 -- environment variable name, not a hardcoded secret value.
 const AIOpsEnvKey = "NZ_ENABLE_AI_OPS"
+const ListenPortEnvKey = "NZ_LISTEN_PORT"
 
 const (
 	ConfigUsePeerIP                     = "NZ::Use-Peer-IP"
@@ -169,6 +170,13 @@ func (c *Config) Read(path string, frontendTemplates []FrontendTemplate) error {
 		if err != nil {
 			return err
 		}
+	}
+	if raw, ok := os.LookupEnv(ListenPortEnvKey); ok {
+		port, parseErr := strconv.ParseUint(raw, 10, 16)
+		if parseErr != nil {
+			return parseErr
+		}
+		c.ListenPort = uint16(port)
 	}
 
 	if c.ListenPort == 0 {
