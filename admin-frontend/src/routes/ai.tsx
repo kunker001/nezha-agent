@@ -104,6 +104,7 @@ export default function AIPage() {
         error,
     } = useSWR<AIModelView[]>("/api/v1/ai/models", listAIModels)
     const [selectedModelID, setSelectedModelID] = useState("")
+    const [activeServerID, setActiveServerID] = useState(initialServerID)
     const [dialogOpen, setDialogOpen] = useState(false)
     const [editing, setEditing] = useState<ModelFormState>(emptyForm)
 
@@ -212,8 +213,8 @@ export default function AIPage() {
             </div>
 
             <div className="grid min-h-[680px] flex-1 gap-4 py-4 xl:min-h-0 xl:grid-cols-[minmax(320px,1fr)_minmax(0,3fr)]">
-                <ConversationWorkspace model={selectedModel} />
-                <LiveTerminalPanel initialServerID={initialServerID} />
+                <ConversationWorkspace model={selectedModel} serverID={activeServerID} />
+                <LiveTerminalPanel serverID={activeServerID} onServerIDChange={setActiveServerID} />
             </div>
 
             <AIModelDialog
@@ -230,7 +231,7 @@ export default function AIPage() {
     )
 }
 
-function ConversationWorkspace({ model }: { model?: AIModelView }) {
+function ConversationWorkspace({ model, serverID }: { model?: AIModelView; serverID: string }) {
     const { t } = useTranslation()
     const modelID = model?.id
     const {
@@ -244,8 +245,6 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
     const [conversationID, setConversationID] = useState<number | undefined>()
     const [lines, setLines] = useState<ChatLine[]>([])
     const [message, setMessage] = useState("")
-    const { data: servers } = useSWR<ModelServer[]>("/api/v1/server", getServers)
-    const [selectedServerIDs, setSelectedServerIDs] = useState<number[]>([])
     const [maxToolRounds, setMaxToolRounds] = useState("4")
     const [submitting, setSubmitting] = useState(false)
 
@@ -293,7 +292,7 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
                 model_id: modelID,
                 conversation_id: conversationID,
                 message: prompt,
-                server_ids: selectedServerIDs,
+                server_ids: serverID ? [Number(serverID)] : [],
                 max_tool_rounds: rounds,
             })
             setConversationID(res.conversation_id)
@@ -400,71 +399,11 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
                                     <span className="truncate">{t("AIOpsScopeAndLimits")}</span>
                                 </span>
                                 <span className="max-w-[48%] shrink-0 text-right text-xs leading-4 text-muted-foreground">
-                                    {selectedServerIDs.length > 0
-                                        ? t("AIOpsSelectedServers", {
-                                              count: selectedServerIDs.length,
-                                          })
-                                        : t("AIOpsAllServers")}
+                                    {t("AIOpsCurrentServer")}
                                     {` · ${t("AIOpsSteps", { count: maxToolRounds })}`}
                                 </span>
                             </summary>
-                            <div className="grid gap-4 border-t p-3 lg:grid-cols-2">
-                                <div className="space-y-2">
-                                    <div>
-                                        <Label>{t("AIOpsTargetServers")}</Label>
-                                        <p className="mt-1 text-xs text-muted-foreground">
-                                            {t("AIOpsTargetServersHint")}
-                                        </p>
-                                    </div>
-                                    <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border bg-background p-2">
-                                        {!servers?.length ? (
-                                            <div className="px-1 py-2 text-xs text-muted-foreground">
-                                                {t("NoResults")}
-                                            </div>
-                                        ) : (
-                                            servers.map((server) => {
-                                                const checked = selectedServerIDs.includes(
-                                                    server.id,
-                                                )
-                                                return (
-                                                    <label
-                                                        key={server.id}
-                                                        className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-sm hover:bg-muted"
-                                                    >
-                                                        <Checkbox
-                                                            checked={checked}
-                                                            onCheckedChange={(value) =>
-                                                                setSelectedServerIDs((current) =>
-                                                                    value === true
-                                                                        ? [...current, server.id]
-                                                                        : current.filter(
-                                                                              (id) =>
-                                                                                  id !== server.id,
-                                                                          ),
-                                                                )
-                                                            }
-                                                        />
-                                                        <Server className="h-3.5 w-3.5 text-muted-foreground" />
-                                                        <span className="truncate">
-                                                            {server.name}
-                                                        </span>
-                                                    </label>
-                                                )
-                                            })
-                                        )}
-                                    </div>
-                                    {selectedServerIDs.length > 0 && (
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 px-2 text-xs"
-                                            onClick={() => setSelectedServerIDs([])}
-                                        >
-                                            {t("AIOpsClearServerSelection")}
-                                        </Button>
-                                    )}
-                                </div>
+                            <div className="border-t p-3">
                                 <div className="space-y-2">
                                     <div>
                                         <Label>{t("AIOpsMaxSteps")}</Label>
@@ -543,10 +482,15 @@ function ChatBubble({ line }: { line: ChatLine }) {
     )
 }
 
-function LiveTerminalPanel({ initialServerID }: { initialServerID?: string }) {
+function LiveTerminalPanel({
+    serverID,
+    onServerIDChange,
+}: {
+    serverID: string
+    onServerIDChange: (serverID: string) => void
+}) {
     const { t } = useTranslation()
     const { data: servers } = useSWR<ModelServer[]>("/api/v1/server", getServers)
-    const [serverID, setServerID] = useState(initialServerID || "")
     const [connectionAttempt, setConnectionAttempt] = useState(0)
     const [connectionState, setConnectionState] = useState<TerminalConnectionState>("disconnected")
     const [sessionClosed, setSessionClosed] = useState(false)
@@ -557,8 +501,8 @@ function LiveTerminalPanel({ initialServerID }: { initialServerID?: string }) {
 
     useEffect(() => {
         if (serverID && serverOptions.some((server) => String(server.id) === serverID)) return
-        if (serverOptions.length > 0) setServerID(String(serverOptions[0].id))
-    }, [serverID, serverOptions])
+        if (serverOptions.length > 0) onServerIDChange(String(serverOptions[0].id))
+    }, [onServerIDChange, serverID, serverOptions])
 
     useEffect(() => {
         setSessionClosed(false)
@@ -587,7 +531,7 @@ function LiveTerminalPanel({ initialServerID }: { initialServerID?: string }) {
                     </div>
                 </div>
                 <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-                    <Select value={serverID} onValueChange={setServerID}>
+                    <Select value={serverID} onValueChange={onServerIDChange}>
                         <SelectTrigger className="w-full min-w-44 sm:w-64">
                             <SelectValue placeholder={t("Results.SelectServer")} />
                         </SelectTrigger>
