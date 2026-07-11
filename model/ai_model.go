@@ -85,13 +85,14 @@ type AIConversation struct {
 func (AIConversation) TableName() string { return "ai_conversations" }
 
 type AIMessage struct {
-	ID             uint64 `gorm:"primaryKey" json:"id"`
-	ConversationID uint64 `gorm:"index" json:"conversation_id"`
-	Role           string `gorm:"type:varchar(16);index" json:"role"`
-	Content        string `gorm:"type:text" json:"content,omitempty"`
-	ToolName       string `gorm:"type:varchar(64)" json:"tool_name,omitempty"`
-	ToolCallID     string `gorm:"type:varchar(128)" json:"tool_call_id,omitempty"`
-	ToolArgsJSON   string `gorm:"type:text" json:"tool_args_json,omitempty"`
+	ID               uint64 `gorm:"primaryKey" json:"id"`
+	ConversationID   uint64 `gorm:"index" json:"conversation_id"`
+	Role             string `gorm:"type:varchar(16);index" json:"role"`
+	Content          string `gorm:"type:text" json:"content,omitempty"`
+	ReasoningContent string `gorm:"type:text" json:"reasoning_content,omitempty"`
+	ToolName         string `gorm:"type:varchar(64)" json:"tool_name,omitempty"`
+	ToolCallID       string `gorm:"type:varchar(128)" json:"tool_call_id,omitempty"`
+	ToolArgsJSON     string `gorm:"type:text" json:"tool_args_json,omitempty"`
 	// ToolCallsJSON stores the complete assistant tool-call array. Keeping the
 	// original assistant message is required to replay a valid OpenAI-compatible
 	// conversation before the matching role=tool messages.

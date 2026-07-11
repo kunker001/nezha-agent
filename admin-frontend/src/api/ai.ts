@@ -51,6 +51,7 @@ export interface AIChatRequest {
 export interface AIChatResponse {
     conversation_id: number
     answer: string
+    reasoning_content?: string
     tool_calls?: AIChatToolCall[]
 }
 
@@ -67,6 +68,7 @@ export interface AIMessage {
     conversation_id: number
     role: "user" | "assistant" | "tool"
     content?: string
+    reasoning_content?: string
     tool_name?: string
     tool_call_id?: string
     tool_args_json?: string

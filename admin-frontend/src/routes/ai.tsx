@@ -78,13 +78,14 @@ type ChatLine = {
     id: string
     role: "user" | "assistant" | "tool"
     content: string
+    reasoning?: string
 }
 
 const emptyForm: ModelFormState = {
     name: "",
     provider: "deepseek",
     baseURL: "",
-    model: "deepseek-chat",
+    model: "deepseek-reasoner",
     apiKey: "",
     enabled: true,
 }
@@ -292,7 +293,12 @@ function ConversationWorkspace({ model }: { model?: AIModelView }) {
                     role: "tool" as const,
                     content: JSON.stringify(call, null, 2),
                 }))),
-                { id: `assistant-${Date.now()}`, role: "assistant", content: res.answer },
+                {
+                    id: `assistant-${Date.now()}`,
+                    role: "assistant",
+                    content: res.answer,
+                    reasoning: res.reasoning_content,
+                },
             ])
             setMessage("")
             await mutateConversations()
@@ -417,6 +423,14 @@ function ChatBubble({ line }: { line: ChatLine }) {
                 <div className="mb-1 text-[11px] font-medium opacity-70">
                     {isUser ? t("You") : isTool ? t("AIToolCalls") : t("AIAnswer")}
                 </div>
+                {line.reasoning && (
+                    <details className="mb-2 rounded border bg-muted/40 px-2 py-1.5">
+                        <summary className="cursor-pointer text-xs font-medium">{t("AIReasoning")}</summary>
+                        <div className="mt-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                            {line.reasoning}
+                        </div>
+                    </details>
+                )}
                 <div className="whitespace-pre-wrap break-words">{line.content}</div>
             </div>
         </div>
@@ -534,11 +548,12 @@ function TerminalStatus({ state }: { state: TerminalConnectionState }) {
 
 function messagesToLines(messages: AIMessage[]): ChatLine[] {
     return messages
-        .filter((msg) => msg.content || msg.tool_result_json)
+        .filter((msg) => msg.content || msg.reasoning_content || msg.tool_result_json)
         .map((msg) => ({
             id: String(msg.id),
             role: msg.role,
             content: msg.content || msg.tool_result_json || "",
+            reasoning: msg.reasoning_content,
         }))
 }
 

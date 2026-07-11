@@ -358,6 +358,7 @@
     "AIMaxToolRounds": "Max tool rounds",
     "AIMaxToolRoundsInvalid": "Max tool rounds must be between 1 and 8.",
     "AIAnswer": "Answer",
+    "AIReasoning": "Thinking process",
     "AIToolCalls": "Tool calls",
     "Send": "Send",
     "You": "You",

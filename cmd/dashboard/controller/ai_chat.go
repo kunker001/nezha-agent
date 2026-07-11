@@ -49,11 +49,12 @@ type aiChatToolCallView struct {
 }
 
 type aiChatResponse struct {
-	ConversationID uint64               `json:"conversation_id"`
-	Answer         string               `json:"answer"`
-	ToolCalls      []aiChatToolCallView `json:"tool_calls,omitempty"`
-	Status         string               `json:"status"`
-	PermissionMode string               `json:"permission_mode"`
+	ConversationID   uint64               `json:"conversation_id"`
+	Answer           string               `json:"answer"`
+	ReasoningContent string               `json:"reasoning_content,omitempty"`
+	ToolCalls        []aiChatToolCallView `json:"tool_calls,omitempty"`
+	Status           string               `json:"status"`
+	PermissionMode   string               `json:"permission_mode"`
 }
 
 type aiChatEventSink func(event string, data any)
@@ -173,6 +174,12 @@ func runAIChatLoop(c *gin.Context, convID uint64, aiModel model.AIModel, apiKey 
 			return nil, err
 		}
 		msg := res.Choices[0].Message
+		if reasoning := strings.TrimSpace(msg.ReasoningContent); reasoning != "" {
+			if out.ReasoningContent != "" {
+				out.ReasoningContent += "\n\n"
+			}
+			out.ReasoningContent += reasoning
+		}
 		emitAIChatEvent(sink, "provider.completed", map[string]any{
 			"round":           round + 1,
 			"tool_call_count": len(msg.ToolCalls),
@@ -180,7 +187,7 @@ func runAIChatLoop(c *gin.Context, convID uint64, aiModel model.AIModel, apiKey 
 		if len(msg.ToolCalls) == 0 {
 			out.Answer = msg.Content
 			out.Status = "completed"
-			if err := persistAIMessage(convID, "assistant", msg.Content, "", "", nil, nil); err != nil {
+			if err := persistAIMessageWithReasoning(convID, "assistant", msg.Content, msg.ReasoningContent, "", "", nil, nil); err != nil {
 				return nil, err
 			}
 			emitAIChatEvent(sink, "assistant.completed", out)
@@ -189,7 +196,7 @@ func runAIChatLoop(c *gin.Context, convID uint64, aiModel model.AIModel, apiKey 
 		if round == rounds {
 			out.Answer = "Stopped because the tool-call round limit was reached."
 			out.Status = "round_limit"
-			if err := persistAIMessage(convID, "assistant", out.Answer, "", "", nil, nil); err != nil {
+			if err := persistAIMessageWithReasoning(convID, "assistant", out.Answer, out.ReasoningContent, "", "", nil, nil); err != nil {
 				return nil, err
 			}
 			emitAIChatEvent(sink, "assistant.completed", out)
@@ -411,7 +418,7 @@ func loadAIConversationContext(convID uint64) ([]openAIMessage, error) {
 	selected := make([]model.AIMessage, 0, len(rows))
 	used := 0
 	for _, row := range rows {
-		rowBytes := len(row.Content) + len(row.ToolCallsJSON)
+		rowBytes := len(row.Content) + len(row.ReasoningContent) + len(row.ToolCallsJSON)
 		if len(selected) > 0 && used+rowBytes > maxAIContextBytes {
 			break
 		}
@@ -434,6 +441,9 @@ func loadAIConversationContext(convID uint64) ([]openAIMessage, error) {
 		case "assistant":
 			msg := openAIMessage{Role: "assistant", Content: content}
 			if row.ToolCallsJSON != "" {
+				// DeepSeek requires reasoning_content to be echoed only while
+				// continuing the same tool-call turn.
+				msg.ReasoningContent = fitAIContextContent(row.ReasoningContent)
 				if err := json.Unmarshal([]byte(row.ToolCallsJSON), &msg.ToolCalls); err != nil {
 					continue
 				}
@@ -486,19 +496,24 @@ func ensureAIConversation(c *gin.Context, req aiChatRequest, modelID uint64) (ui
 }
 
 func persistAIMessage(convID uint64, role, content, toolName, toolCallID string, args json.RawMessage, result any) error {
+	return persistAIMessageWithReasoning(convID, role, content, "", toolName, toolCallID, args, result)
+}
+
+func persistAIMessageWithReasoning(convID uint64, role, content, reasoning, toolName, toolCallID string, args json.RawMessage, result any) error {
 	var resultJSON string
 	if result != nil {
 		raw, _ := json.Marshal(result)
 		resultJSON = string(raw)
 	}
 	row := model.AIMessage{
-		ConversationID: convID,
-		Role:           role,
-		Content:        content,
-		ToolName:       toolName,
-		ToolCallID:     toolCallID,
-		ToolArgsJSON:   string(args),
-		ToolResultJSON: resultJSON,
+		ConversationID:   convID,
+		Role:             role,
+		Content:          content,
+		ReasoningContent: reasoning,
+		ToolName:         toolName,
+		ToolCallID:       toolCallID,
+		ToolArgsJSON:     string(args),
+		ToolResultJSON:   resultJSON,
 	}
 	if err := singleton.DB.Create(&row).Error; err != nil {
 		return newGormError("%v", err)
@@ -513,10 +528,11 @@ func persistAIAssistantToolMessage(convID uint64, msg openAIMessage) error {
 		return err
 	}
 	row := model.AIMessage{
-		ConversationID: convID,
-		Role:           "assistant",
-		Content:        msg.Content,
-		ToolCallsJSON:  string(toolCallsJSON),
+		ConversationID:   convID,
+		Role:             "assistant",
+		Content:          msg.Content,
+		ReasoningContent: msg.ReasoningContent,
+		ToolCallsJSON:    string(toolCallsJSON),
 	}
 	if err := singleton.DB.Create(&row).Error; err != nil {
 		return newGormError("%v", err)

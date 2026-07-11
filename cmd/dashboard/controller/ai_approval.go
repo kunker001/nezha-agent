@@ -99,10 +99,11 @@ func persistAIConfirmBatch(convID uint64, assistant openAIMessage, resolutions [
 	}
 	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&model.AIMessage{
-			ConversationID: convID,
-			Role:           "assistant",
-			Content:        assistant.Content,
-			ToolCallsJSON:  string(toolCallsJSON),
+			ConversationID:   convID,
+			Role:             "assistant",
+			Content:          assistant.Content,
+			ReasoningContent: assistant.ReasoningContent,
+			ToolCallsJSON:    string(toolCallsJSON),
 		}).Error; err != nil {
 			return err
 		}

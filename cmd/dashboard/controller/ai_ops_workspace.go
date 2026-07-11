@@ -20,16 +20,17 @@ type aiConversationView struct {
 }
 
 type aiMessageView struct {
-	ID             uint64    `json:"id"`
-	ConversationID uint64    `json:"conversation_id"`
-	Role           string    `json:"role"`
-	Content        string    `json:"content,omitempty"`
-	ToolName       string    `json:"tool_name,omitempty"`
-	ToolCallID     string    `json:"tool_call_id,omitempty"`
-	ToolArgsJSON   string    `json:"tool_args_json,omitempty"`
-	ToolCallsJSON  string    `json:"tool_calls_json,omitempty"`
-	ToolResultJSON string    `json:"tool_result_json,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID               uint64    `json:"id"`
+	ConversationID   uint64    `json:"conversation_id"`
+	Role             string    `json:"role"`
+	Content          string    `json:"content,omitempty"`
+	ReasoningContent string    `json:"reasoning_content,omitempty"`
+	ToolName         string    `json:"tool_name,omitempty"`
+	ToolCallID       string    `json:"tool_call_id,omitempty"`
+	ToolArgsJSON     string    `json:"tool_args_json,omitempty"`
+	ToolCallsJSON    string    `json:"tool_calls_json,omitempty"`
+	ToolResultJSON   string    `json:"tool_result_json,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 func listAIConversations(c *gin.Context) ([]aiConversationView, error) {
@@ -80,16 +81,17 @@ func listAIConversationMessages(c *gin.Context) ([]aiMessageView, error) {
 	out := make([]aiMessageView, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, aiMessageView{
-			ID:             row.ID,
-			ConversationID: row.ConversationID,
-			Role:           row.Role,
-			Content:        row.Content,
-			ToolName:       row.ToolName,
-			ToolCallID:     row.ToolCallID,
-			ToolArgsJSON:   row.ToolArgsJSON,
-			ToolCallsJSON:  row.ToolCallsJSON,
-			ToolResultJSON: row.ToolResultJSON,
-			CreatedAt:      row.CreatedAt,
+			ID:               row.ID,
+			ConversationID:   row.ConversationID,
+			Role:             row.Role,
+			Content:          row.Content,
+			ReasoningContent: row.ReasoningContent,
+			ToolName:         row.ToolName,
+			ToolCallID:       row.ToolCallID,
+			ToolArgsJSON:     row.ToolArgsJSON,
+			ToolCallsJSON:    row.ToolCallsJSON,
+			ToolResultJSON:   row.ToolResultJSON,
+			CreatedAt:        row.CreatedAt,
 		})
 	}
 	return out, nil
