@@ -40,6 +40,7 @@ import { useAuth } from "@/hooks/useAuth"
 import useTerminal from "@/hooks/useTerminal"
 import { ModelServer } from "@/types"
 import {
+    ArrowLeft,
     Bot,
     Clock3,
     Expand,
@@ -58,7 +59,7 @@ import {
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Navigate, useSearchParams } from "react-router-dom"
+import { Link, Navigate, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import useSWR from "swr"
 
@@ -158,9 +159,14 @@ export default function AIPage() {
     }
 
     return (
-        <div className="flex h-full min-h-0 flex-col px-3">
-            <div className="mt-6 flex shrink-0 flex-col gap-3 border-b pb-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex h-full min-h-0 flex-col">
+            <div className="flex shrink-0 flex-col gap-3 border-b pb-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <Button variant="ghost" size="icon" asChild>
+                        <Link to="/dashboard" aria-label={t("BackToDashboard")}>
+                            <ArrowLeft className="h-4 w-4" />
+                        </Link>
+                    </Button>
                     <Bot className="h-5 w-5 shrink-0" />
                     <div className="min-w-0">
                         <h2 className="text-lg font-semibold">{t("AIOps")}</h2>
@@ -171,7 +177,7 @@ export default function AIPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     <Select value={selectedModelID} onValueChange={setSelectedModelID}>
-                        <SelectTrigger className="w-72">
+                        <SelectTrigger className="min-w-0 flex-1 sm:w-72 sm:flex-none">
                             <SelectValue
                                 placeholder={isLoading ? t("Loading") : t("SelectAIModel")}
                             />

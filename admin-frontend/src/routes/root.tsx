@@ -41,12 +41,24 @@ export default function Root() {
     }
 
     const isLoginPage = location.pathname === "/dashboard/login"
+    const isAIWorkspace = location.pathname === "/dashboard/terminal/ai"
     const isTerminalPage = location.pathname.startsWith("/dashboard/terminal/")
 
     if (isLoginPage) {
         return (
             <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
                 <main className="h-screen w-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-slate-950 dark:to-blue-950">
+                    <Outlet />
+                </main>
+                <Toaster />
+            </ThemeProvider>
+        )
+    }
+
+    if (isAIWorkspace) {
+        return (
+            <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
+                <main className="h-screen w-screen overflow-hidden bg-muted/20 p-3 text-sm text-foreground md:p-5">
                     <Outlet />
                 </main>
                 <Toaster />

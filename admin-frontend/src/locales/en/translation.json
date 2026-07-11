@@ -333,6 +333,7 @@
     "EventOnline": "Online",
     "EventOffline": "Offline",
     "AIOps": "AI Ops",
+    "BackToDashboard": "Back to dashboard",
     "AIOpsWorkspaceHint": "Chat with an ops model on the left, run bounded server commands on the right.",
     "CreateAIModel": "Create AI model",
     "EditAIModel": "Edit AI model",
