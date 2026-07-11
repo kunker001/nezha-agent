@@ -14,6 +14,29 @@ import (
 
 type aiServerAllowList map[uint64]struct{}
 
+const (
+	aiToolServerList = "server_list"
+	aiToolServerGet  = "server_get"
+	aiToolServerExec = "server_exec"
+)
+
+func canonicalAIToolName(name string) string {
+	switch name {
+	case "server.list", aiToolServerList:
+		return aiToolServerList
+	case "server.get", aiToolServerGet:
+		return aiToolServerGet
+	case "server.exec", aiToolServerExec:
+		return aiToolServerExec
+	default:
+		return name
+	}
+}
+
+func isAIExecToolName(name string) bool {
+	return canonicalAIToolName(name) == aiToolServerExec
+}
+
 func newAIServerAllowList(ids []uint64) aiServerAllowList {
 	if len(ids) == 0 {
 		return nil
@@ -38,7 +61,7 @@ func (a aiServerAllowList) allows(id uint64) bool {
 func aiToolDefinitions() []openAITool {
 	descriptors := []mcpToolDescriptor{
 		{
-			Name:        "server.list",
+			Name:        aiToolServerList,
 			Description: "List servers visible to the current user.",
 			InputSchema: map[string]any{
 				"type":       "object",
@@ -46,13 +69,14 @@ func aiToolDefinitions() []openAITool {
 			},
 		},
 		{
-			Name:        "server.get",
+			Name:        aiToolServerGet,
 			Description: "Get server details.",
 			InputSchema: serverGetSchema(),
 		},
 	}
 	for _, t := range buildToolDescriptors() {
 		if t.Name == "server.exec" {
+			t.Name = aiToolServerExec
 			descriptors = append(descriptors, t)
 			break
 		}
@@ -75,10 +99,10 @@ func runAITool(c *gin.Context, allowed aiServerAllowList, name string, raw json.
 	if singleton.Conf != nil && !singleton.Conf.AIOpsEnabled() {
 		return nil, errors.New("AI ops is disabled")
 	}
-	switch name {
-	case "server.list":
+	switch canonicalAIToolName(name) {
+	case aiToolServerList:
 		return runAIToolServerList(c, allowed, raw)
-	case "server.get":
+	case aiToolServerGet:
 		var args serverGetArgs
 		if err := decodeToolArgs(raw, &args); err != nil {
 			return nil, err
@@ -87,7 +111,7 @@ func runAITool(c *gin.Context, allowed aiServerAllowList, name string, raw json.
 			return nil, errMCPPermDenied
 		}
 		return handleServerGet(c, raw)
-	case "server.exec":
+	case aiToolServerExec:
 		return runAIToolServerExec(c, allowed, raw)
 	default:
 		return nil, fmt.Errorf("unknown ai tool: %s", name)

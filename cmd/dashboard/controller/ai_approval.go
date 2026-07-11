@@ -382,7 +382,7 @@ func decideAIToolApprovalWithRunner(c *gin.Context, runner func(*gin.Context, ai
 		allowed, err := aiServerAllowListFromJSON(approval.ServerIDsJSON)
 		if err != nil {
 			runErr = err
-		} else if approval.ToolName != "server.exec" {
+		} else if !isAIExecToolName(approval.ToolName) {
 			runErr = fmt.Errorf("unsupported approval tool: %s", approval.ToolName)
 		} else {
 			result, runErr = runner(c, allowed, approval.ToolName, json.RawMessage(approval.ToolArgsJSON))

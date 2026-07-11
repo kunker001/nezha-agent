@@ -294,7 +294,7 @@ func validateAIModelToolCalls(calls []openAIToolCall) error {
 
 func hasAIExecToolCall(calls []openAIToolCall) bool {
 	for _, call := range calls {
-		if call.Function.Name == "server.exec" {
+		if isAIExecToolName(call.Function.Name) {
 			return true
 		}
 	}
@@ -321,7 +321,7 @@ func buildAIApprovalRequiredResponse(c *gin.Context, convID uint64, out *aiChatR
 			Name:      call.Function.Name,
 			Arguments: args,
 		}
-		if call.Function.Name == "server.exec" {
+		if isAIExecToolName(call.Function.Name) {
 			if _, err := validateAIExecProposal(c, allowed, args); err != nil {
 				view.Error = err.Error()
 				view.Status = "failed"
@@ -396,7 +396,7 @@ func executeAIToolCalls(c *gin.Context, allowed aiServerAllowList, mode aiPermis
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if mode == aiPermissionObserver && call.Function.Name == "server.exec" {
+			if mode == aiPermissionObserver && isAIExecToolName(call.Function.Name) {
 				out[i].err = errors.New("observer mode blocks command execution")
 				return
 			}
@@ -446,6 +446,9 @@ func loadAIConversationContext(convID uint64) ([]openAIMessage, error) {
 				msg.ReasoningContent = fitAIContextContent(row.ReasoningContent)
 				if err := json.Unmarshal([]byte(row.ToolCallsJSON), &msg.ToolCalls); err != nil {
 					continue
+				}
+				for i := range msg.ToolCalls {
+					msg.ToolCalls[i].Function.Name = canonicalAIToolName(msg.ToolCalls[i].Function.Name)
 				}
 				for _, call := range msg.ToolCalls {
 					pendingToolCalls[call.ID] = struct{}{}
