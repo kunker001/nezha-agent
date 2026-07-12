@@ -396,6 +396,8 @@
     "AICommandExitCode": "退出码",
     "AICommandDuration": "耗时",
     "AIApprovalRequired": "需要确认",
+    "AIApprovalApproved": "已同意",
+    "AIApprovalRejected": "已拒绝",
     "AIApproveCommand": "确认执行",
     "AIDenyCommand": "拒绝"
 }

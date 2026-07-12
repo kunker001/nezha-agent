@@ -398,6 +398,8 @@
     "AICommandExitCode": "exit",
     "AICommandDuration": "duration",
     "AIApprovalRequired": "Approval required",
+    "AIApprovalApproved": "Approved",
+    "AIApprovalRejected": "Rejected",
     "AIApproveCommand": "Approve",
     "AIDenyCommand": "Deny"
 }

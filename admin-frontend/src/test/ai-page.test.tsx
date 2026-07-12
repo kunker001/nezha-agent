@@ -6,6 +6,7 @@ import AIPage from "../routes/ai"
 
 const chatWithAIModel = vi.fn()
 const listAIConversationMessages = vi.fn()
+const decideAIToolApproval = vi.fn()
 
 vi.mock("sonner", () => ({ toast: () => undefined }))
 
@@ -54,6 +55,11 @@ vi.mock("react-i18next", () => ({
                 You: "You",
                 AIAnswer: "Answer",
                 AIToolCalls: "Tool calls",
+                AIApprovalRequired: "Approval required",
+                AIApprovalApproved: "Approved",
+                AIApprovalRejected: "Rejected",
+                AIApproveCommand: "Approve",
+                AIDenyCommand: "Deny",
                 CreateAIModel: "Create AI model",
             }
             if (key === "AIOpsSteps") return `${params?.count} steps`
@@ -94,6 +100,7 @@ vi.mock("@/api/server", () => ({
 vi.mock("@/api/ai", () => ({
     AI_PROVIDER_OPTIONS: [{ value: "deepseek", label: "DeepSeek" }],
     chatWithAIModel: (...args: unknown[]) => chatWithAIModel(...args),
+    decideAIToolApproval: (...args: unknown[]) => decideAIToolApproval(...args),
     createAIModel: vi.fn(),
     deleteAIModel: vi.fn(),
     listAIConversationMessages: (...args: unknown[]) => listAIConversationMessages(...args),
@@ -158,6 +165,14 @@ beforeEach(() => {
             },
         ],
     })
+    decideAIToolApproval.mockResolvedValue({
+        approval: {
+            id: 31,
+            status: "approved",
+            tool_name: "server_exec",
+            arguments: { server_id: 7, cmd: "uptime", args: ["-p"] },
+        },
+    })
 })
 
 test("AI page opens history from a top button instead of showing it inline", async () => {
@@ -209,4 +224,38 @@ test("AI page uses the user terminal without rendering a separate command consol
     await screen.findByText("Live SSH terminal")
     expect(screen.queryByLabelText("Command")).toBeNull()
     expect(screen.queryByText("AI command console")).toBeNull()
+})
+
+test("AI tool details collapse under the command and approval controls disappear after decision", async () => {
+    chatWithAIModel.mockResolvedValueOnce({
+        conversation_id: 9,
+        answer: "Waiting for approval.",
+        permission_mode: "confirm",
+        status: "approval_required",
+        tool_calls: [
+            {
+                id: "call-approval",
+                approval_id: 31,
+                name: "server_exec",
+                arguments: { server_id: 7, cmd: "sh", args: ["-c", "free -h"] },
+                status: "approval_required",
+                requires_approval: true,
+            },
+        ],
+    })
+    renderAIPage()
+
+    fireEvent.change(await screen.findByPlaceholderText("Message"), {
+        target: { value: "check memory" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    const commandSummary = await screen.findByText("sh -c free -h")
+    expect(commandSummary.closest("details")?.hasAttribute("open")).toBe(false)
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+
+    await screen.findByText("Approved")
+    expect(decideAIToolApproval).toHaveBeenCalledWith(31, { approved: true })
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Deny" })).toBeNull()
 })

@@ -97,6 +97,7 @@ type ChatLine = {
     content: string
     reasoning?: string
     toolCall?: AIChatToolCall
+    approvalDecision?: "approved" | "rejected"
 }
 
 type TerminalCommandRun = {
@@ -346,6 +347,13 @@ function ConversationWorkspace({
         setSubmitting(true)
         try {
             const decision = await decideAIToolApproval(approvalID, { approved })
+            setLines((cur) =>
+                cur.map((line) =>
+                    line.toolCall?.approval_id === approvalID
+                        ? { ...line, approvalDecision: approved ? "approved" : "rejected" }
+                        : line,
+                ),
+            )
             onToolCalls([
                 {
                     name: decision.approval.tool_name,
@@ -353,14 +361,6 @@ function ConversationWorkspace({
                     result: decision.approval.result,
                     error: decision.approval.error,
                     status: decision.approval.status,
-                },
-            ])
-            setLines((cur) => [
-                ...cur,
-                {
-                    id: `approval-${approvalID}-${Date.now()}`,
-                    role: "tool",
-                    content: JSON.stringify(decision.approval, null, 2),
                 },
             ])
             if (decision.continuation) appendChatResponse(decision.continuation)
@@ -663,7 +663,8 @@ function ChatBubble({
     const isUser = line.role === "user"
     const isTool = line.role === "tool"
     const approvalID = line.toolCall?.approval_id
-    const needsApproval = !!line.toolCall?.requires_approval && !!approvalID
+    const needsApproval =
+        !!line.toolCall?.requires_approval && !!approvalID && !line.approvalDecision
     let bubbleTone = "bg-background"
     if (isTool) bubbleTone = "bg-muted font-mono text-xs"
     if (isUser) bubbleTone = "bg-primary text-primary-foreground"
@@ -672,9 +673,11 @@ function ChatBubble({
             <div
                 className={`min-w-0 max-w-[88%] overflow-hidden rounded-md border px-3 py-2 text-sm [overflow-wrap:anywhere] ${bubbleTone}`}
             >
-                <div className="mb-1 text-[11px] font-medium opacity-70">
-                    {isUser ? t("You") : isTool ? t("AIToolCalls") : t("AIAnswer")}
-                </div>
+                {!isTool && (
+                    <div className="mb-1 text-[11px] font-medium opacity-70">
+                        {isUser ? t("You") : t("AIAnswer")}
+                    </div>
+                )}
                 {line.reasoning && (
                     <details className="mb-2 rounded border bg-muted/40 px-2 py-1.5">
                         <summary className="cursor-pointer text-xs font-medium">
@@ -685,7 +688,29 @@ function ChatBubble({
                         </div>
                     </details>
                 )}
-                <div className="whitespace-pre-wrap break-words">{line.content}</div>
+                {isTool && line.toolCall ? (
+                    <details>
+                        <summary className="cursor-pointer break-all font-medium">
+                            {toolCallTitle(line.toolCall)}
+                        </summary>
+                        <div className="mt-2 whitespace-pre-wrap break-words border-t pt-2 font-mono text-xs text-muted-foreground">
+                            {line.content}
+                        </div>
+                    </details>
+                ) : (
+                    <div className="whitespace-pre-wrap break-words">{line.content}</div>
+                )}
+                {line.approvalDecision && (
+                    <div className="mt-3 border-t pt-2">
+                        <Badge variant="outline">
+                            {t(
+                                line.approvalDecision === "approved"
+                                    ? "AIApprovalApproved"
+                                    : "AIApprovalRejected",
+                            )}
+                        </Badge>
+                    </div>
+                )}
                 {needsApproval && (
                     <div className="mt-3 flex flex-wrap gap-2 border-t pt-2">
                         <Badge variant="outline">{t("AIApprovalRequired")}</Badge>
@@ -953,6 +978,15 @@ function terminalRunToExternalWrite(run: TerminalCommandRun): { id: string; text
 
 function formatToolCall(call: AIChatToolCall): string {
     return JSON.stringify(call, null, 2)
+}
+
+function toolCallTitle(call: AIChatToolCall): string {
+    if (!isRecord(call.arguments)) return call.name
+    const command = formatCommand(
+        stringField(call.arguments, "cmd"),
+        arrayField(call.arguments, "args"),
+    )
+    return command || call.name
 }
 
 function messagesToLines(messages: AIMessage[]): ChatLine[] {
