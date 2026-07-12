@@ -16,8 +16,25 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/nezhahq/nezha/model"
+	pb "github.com/nezhahq/nezha/proto"
+	"github.com/nezhahq/nezha/service/rpc"
 	"github.com/nezhahq/nezha/service/singleton"
 )
+
+type aiExecReplyStream struct {
+	pb.NezhaService_RequestTaskServer
+}
+
+func (s *aiExecReplyStream) Send(task *pb.Task) error {
+	payload, _ := json.Marshal(model.ExecResult{ExitCode: 0, Stdout: "disk-ok\n"})
+	rpc.DeliverMCPResultForTest(&pb.TaskResult{
+		Id:         task.GetId(),
+		Type:       task.GetType(),
+		Successful: true,
+		Data:       string(payload),
+	})
+	return nil
+}
 
 func setupAIChatTest(t *testing.T) func() {
 	t.Helper()
@@ -156,6 +173,29 @@ func TestAIExecBlocksDangerousCommandBeforeRPC(t *testing.T) {
 	_, err := aiExec(c)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "AI safety policy")
+}
+
+func TestAIExecWorksWhenExternalMCPIsDisabled(t *testing.T) {
+	cleanup := setupAIChatTest(t)
+	defer cleanup()
+	rpc.SetMCPKillSwitchObserver(func() bool {
+		return singleton.Conf == nil || !singleton.Conf.MCPEnabled()
+	})
+	t.Cleanup(func() { rpc.SetMCPKillSwitchObserver(nil) })
+
+	srv, ok := singleton.ServerShared.Get(7)
+	require.True(t, ok)
+	srv.SetTaskStream(&aiExecReplyStream{})
+	singleton.Conf.SetMCPEnabled(false)
+
+	result, err := aiExec(aiChatCtx(t, 100, map[string]any{
+		"server_id": 7,
+		"cmd":       "df",
+		"args":      []string{"-h"},
+	}))
+
+	require.NoError(t, err)
+	require.Equal(t, "disk-ok\n", result.Stdout)
 }
 
 func TestAIChatRejectsDisabledModel(t *testing.T) {

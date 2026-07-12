@@ -94,12 +94,23 @@ func allocateMCPTaskID() uint64 {
 //
 // 返回的 raw JSON 是 agent 端 TaskResult.Data 的原文。
 func CallAgent(ctx context.Context, serverID uint64, taskType uint64, params any, timeout time.Duration) (json.RawMessage, error) {
+	return callAgent(ctx, serverID, taskType, params, timeout, false)
+}
+
+// CallAgentForAIOps uses the same bounded request/response channel as MCP,
+// but it is governed by the independent AI Ops switch at the controller
+// boundary. Disabling the external MCP endpoint must not block or cancel it.
+func CallAgentForAIOps(ctx context.Context, serverID uint64, taskType uint64, params any, timeout time.Duration) (json.RawMessage, error) {
+	return callAgent(ctx, serverID, taskType, params, timeout, true)
+}
+
+func callAgent(ctx context.Context, serverID uint64, taskType uint64, params any, timeout time.Duration, bypassMCPKillSwitch bool) (json.RawMessage, error) {
 	if !model.IsMCPRPCResult(taskType) {
 		return nil, errors.New("CallAgent: task type is not registered as MCP RPC")
 	}
 
 	killSwitch := mcpKillSwitchObserver()
-	if killSwitch() {
+	if !bypassMCPKillSwitch && killSwitch() {
 		return nil, ErrMCPDisabled
 	}
 
@@ -120,10 +131,11 @@ func CallAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 	resultCh := make(chan *pb.TaskResult, 1)
 	cancelCh := make(chan struct{})
 	entry := &mcpInflightEntry{
-		serverID:  serverID,
-		result:    resultCh,
-		cancel:    cancelCh,
-		cancelled: new(atomic.Bool),
+		serverID:            serverID,
+		result:              resultCh,
+		cancel:              cancelCh,
+		cancelled:           new(atomic.Bool),
+		bypassMCPKillSwitch: bypassMCPKillSwitch,
 	}
 
 	if hook := testKillSwitchAfterUpfrontCheck; hook != nil {
@@ -139,7 +151,7 @@ func CallAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 	// operator sets EnableMCP=false BEFORE running the sweep, re-reading the
 	// observer here after Store guarantees we either see it disabled, or the
 	// sweep saw our now-registered entry and flipped entry.cancelled.
-	if killSwitch() || entry.cancelled.Load() {
+	if !bypassMCPKillSwitch && (killSwitch() || entry.cancelled.Load()) {
 		return nil, ErrMCPDisabled
 	}
 
@@ -208,11 +220,12 @@ func CallAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 // a TaskResult delivered concurrently with the kill switch can win Go's
 // random select tiebreak and surface success after EnableMCP=false.
 type mcpInflightEntry struct {
-	serverID  uint64
-	result    chan *pb.TaskResult
-	cancel    chan struct{}
-	cancelled *atomic.Bool
-	closeOnce sync.Once
+	serverID            uint64
+	result              chan *pb.TaskResult
+	cancel              chan struct{}
+	cancelled           *atomic.Bool
+	bypassMCPKillSwitch bool
+	closeOnce           sync.Once
 }
 
 // closeCancel closes the entry's cancel channel exactly once. Concurrent
@@ -241,6 +254,9 @@ func CancelAllMCPInflight() int {
 	mcpInflight.Range(func(key, value any) bool {
 		entry, ok := value.(*mcpInflightEntry)
 		if !ok {
+			return true
+		}
+		if entry.bypassMCPKillSwitch {
 			return true
 		}
 		if entry.cancelled != nil {

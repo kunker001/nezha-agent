@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"time"
@@ -109,8 +110,18 @@ func handleServerExec(c *gin.Context, raw json.RawMessage) (any, error) {
 }
 
 func runServerExecRequest(c *gin.Context, serverID uint64, req model.ExecRequest, reqTimeoutSec uint32) (*model.ExecResult, error) {
+	return runServerExecRequestWithCaller(c, serverID, req, reqTimeoutSec, rpc.CallAgent)
+}
+
+func runAIOpsServerExecRequest(c *gin.Context, serverID uint64, req model.ExecRequest, reqTimeoutSec uint32) (*model.ExecResult, error) {
+	return runServerExecRequestWithCaller(c, serverID, req, reqTimeoutSec, rpc.CallAgentForAIOps)
+}
+
+type agentExecCaller func(context.Context, uint64, uint64, any, time.Duration) (json.RawMessage, error)
+
+func runServerExecRequestWithCaller(c *gin.Context, serverID uint64, req model.ExecRequest, reqTimeoutSec uint32, call agentExecCaller) (*model.ExecResult, error) {
 	timeout := callAgentTimeout(reqTimeoutSec, 30)
-	raw2, err := rpc.CallAgent(c.Request.Context(), serverID, model.TaskTypeExec, req, timeout)
+	raw2, err := call(c.Request.Context(), serverID, model.TaskTypeExec, req, timeout)
 	if err != nil {
 		return nil, err
 	}

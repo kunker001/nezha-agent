@@ -124,7 +124,7 @@ func aiExec(c *gin.Context) (*model.ExecResult, error) {
 	if err := requireAgentSupportsMCP(srv); err != nil {
 		return nil, err
 	}
-	return runServerExecRequest(c, args.ServerID, model.ExecRequest{
+	return runAIOpsServerExecRequest(c, args.ServerID, model.ExecRequest{
 		Cmd:            args.Cmd,
 		Args:           args.Args,
 		Cwd:            args.Cwd,

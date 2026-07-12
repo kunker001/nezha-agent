@@ -160,7 +160,7 @@ func runAIToolServerExec(c *gin.Context, allowed aiServerAllowList, raw json.Raw
 	if err != nil {
 		return nil, err
 	}
-	res, err := runServerExecRequest(c, args.ServerID, model.ExecRequest{
+	res, err := runAIOpsServerExecRequest(c, args.ServerID, model.ExecRequest{
 		Cmd:            args.Cmd,
 		Args:           args.Args,
 		Cwd:            args.Cwd,
