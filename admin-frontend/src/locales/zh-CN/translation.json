@@ -398,6 +398,8 @@
     "AIApprovalRequired": "需要确认",
     "AIApprovalApproved": "已同意",
     "AIApprovalRejected": "已拒绝",
+    "AIApprovalExecuting": "执行中...",
+    "AIApprovalProcessing": "处理中...",
     "AIApproveCommand": "确认执行",
     "AIDenyCommand": "拒绝"
 }

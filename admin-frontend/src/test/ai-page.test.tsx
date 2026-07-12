@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, expect, test, vi } from "vitest"
 
@@ -58,6 +58,8 @@ vi.mock("react-i18next", () => ({
                 AIApprovalRequired: "Approval required",
                 AIApprovalApproved: "Approved",
                 AIApprovalRejected: "Rejected",
+                AIApprovalExecuting: "Executing...",
+                AIApprovalProcessing: "Processing...",
                 AIApproveCommand: "Approve",
                 AIDenyCommand: "Deny",
                 CreateAIModel: "Create AI model",
@@ -227,6 +229,10 @@ test("AI page uses the user terminal without rendering a separate command consol
 })
 
 test("AI tool details collapse under the command and approval controls disappear after decision", async () => {
+    let resolveApproval: (value: unknown) => void = () => undefined
+    decideAIToolApproval.mockImplementationOnce(
+        () => new Promise((resolve) => (resolveApproval = resolve)),
+    )
     chatWithAIModel.mockResolvedValueOnce({
         conversation_id: 9,
         answer: "Waiting for approval.",
@@ -254,6 +260,21 @@ test("AI tool details collapse under the command and approval controls disappear
     expect(commandSummary.closest("details")?.hasAttribute("open")).toBe(false)
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
 
+    const executingButton = await screen.findByRole("button", { name: "Executing..." })
+    expect((executingButton as HTMLButtonElement).disabled).toBe(true)
+    expect(executingButton.querySelector(".animate-spin")).not.toBeNull()
+    expect((screen.getByRole("button", { name: "Deny" }) as HTMLButtonElement).disabled).toBe(true)
+
+    await act(async () => {
+        resolveApproval({
+            approval: {
+                id: 31,
+                status: "approved",
+                tool_name: "server_exec",
+                arguments: { server_id: 7, cmd: "sh", args: ["-c", "free -h"] },
+            },
+        })
+    })
     await screen.findByText("Approved")
     expect(decideAIToolApproval).toHaveBeenCalledWith(31, { approved: true })
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()

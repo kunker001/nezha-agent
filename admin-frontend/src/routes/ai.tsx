@@ -98,6 +98,7 @@ type ChatLine = {
     reasoning?: string
     toolCall?: AIChatToolCall
     approvalDecision?: "approved" | "rejected"
+    approvalPending?: "approving" | "rejecting"
 }
 
 type TerminalCommandRun = {
@@ -345,12 +346,23 @@ function ConversationWorkspace({
 
     const handleApprovalDecision = async (approvalID: number, approved: boolean) => {
         setSubmitting(true)
+        setLines((cur) =>
+            cur.map((line) =>
+                line.toolCall?.approval_id === approvalID
+                    ? { ...line, approvalPending: approved ? "approving" : "rejecting" }
+                    : line,
+            ),
+        )
         try {
             const decision = await decideAIToolApproval(approvalID, { approved })
             setLines((cur) =>
                 cur.map((line) =>
                     line.toolCall?.approval_id === approvalID
-                        ? { ...line, approvalDecision: approved ? "approved" : "rejected" }
+                        ? {
+                            ...line,
+                            approvalDecision: approved ? "approved" : "rejected",
+                            approvalPending: undefined,
+                        }
                         : line,
                 ),
             )
@@ -368,6 +380,13 @@ function ConversationWorkspace({
                 toast(t("Error"), { description: decision.continuation_error })
             }
         } catch (e: any) {
+            setLines((cur) =>
+                cur.map((line) =>
+                    line.toolCall?.approval_id === approvalID
+                        ? { ...line, approvalPending: undefined }
+                        : line,
+                ),
+            )
             toast(t("Error"), { description: e.message })
         } finally {
             setSubmitting(false)
@@ -714,15 +733,34 @@ function ChatBubble({
                 {needsApproval && (
                     <div className="mt-3 flex flex-wrap gap-2 border-t pt-2">
                         <Badge variant="outline">{t("AIApprovalRequired")}</Badge>
-                        <Button size="sm" onClick={() => onApprovalDecision?.(approvalID, true)}>
-                            {t("AIApproveCommand")}
+                        <Button
+                            size="sm"
+                            disabled={!!line.approvalPending}
+                            onClick={() => onApprovalDecision?.(approvalID, true)}
+                        >
+                            {line.approvalPending === "approving" && (
+                                <LoaderCircle className="h-4 w-4 animate-spin" />
+                            )}
+                            {t(
+                                line.approvalPending === "approving"
+                                    ? "AIApprovalExecuting"
+                                    : "AIApproveCommand",
+                            )}
                         </Button>
                         <Button
                             variant="outline"
                             size="sm"
+                            disabled={!!line.approvalPending}
                             onClick={() => onApprovalDecision?.(approvalID, false)}
                         >
-                            {t("AIDenyCommand")}
+                            {line.approvalPending === "rejecting" && (
+                                <LoaderCircle className="h-4 w-4 animate-spin" />
+                            )}
+                            {t(
+                                line.approvalPending === "rejecting"
+                                    ? "AIApprovalProcessing"
+                                    : "AIDenyCommand",
+                            )}
                         </Button>
                     </div>
                 )}

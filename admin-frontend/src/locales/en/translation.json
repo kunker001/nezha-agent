@@ -400,6 +400,8 @@
     "AIApprovalRequired": "Approval required",
     "AIApprovalApproved": "Approved",
     "AIApprovalRejected": "Rejected",
+    "AIApprovalExecuting": "Executing...",
+    "AIApprovalProcessing": "Processing...",
     "AIApproveCommand": "Approve",
     "AIDenyCommand": "Deny"
 }
