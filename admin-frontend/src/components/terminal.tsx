@@ -9,7 +9,7 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import useTerminal from "@/hooks/useTerminal"
-import { sleep } from "@/lib/utils"
+import { cn, sleep } from "@/lib/utils"
 import { ModelCreateFMResponse } from "@/types"
 import { AttachAddon } from "@xterm/addon-attach"
 import { FitAddon } from "@xterm/addon-fit"
@@ -44,7 +44,8 @@ export type TerminalConnectionState = "connecting" | "connected" | "disconnected
 export type TerminalExternalWrite = { id: string; text: string }
 
 export const XtermComponent = forwardRef<HTMLDivElement, XtermProps & JSX.IntrinsicElements["div"]>(
-    ({ wsUrl, setClose, onConnectionState, externalWrites = [], ...props }, ref) => {
+    ({ wsUrl, setClose, onConnectionState, externalWrites = [], className, ...props }, ref) => {
+        const scrollContainerRef = useRef<HTMLDivElement>(null)
         const terminalIdRef = useRef<HTMLDivElement>(null)
         const terminalRef = useRef<Terminal | null>(null)
         const wsRef = useRef<WebSocket | null>(null)
@@ -52,9 +53,9 @@ export const XtermComponent = forwardRef<HTMLDivElement, XtermProps & JSX.Intrin
 
         useImperativeHandle(ref, () => {
             return {
-                ...terminalIdRef.current!,
+                ...scrollContainerRef.current!,
                 async requestFullscreen() {
-                    await terminalIdRef.current?.requestFullscreen()
+                    await scrollContainerRef.current?.requestFullscreen()
                 },
             }
         }, [])
@@ -210,7 +211,16 @@ export const XtermComponent = forwardRef<HTMLDivElement, XtermProps & JSX.Intrin
             }
         }
 
-        return <div ref={terminalIdRef} onContextMenu={handleContextMenu} {...props} />
+        return (
+            <div
+                ref={scrollContainerRef}
+                className={cn(className, "overflow-x-auto overflow-y-hidden")}
+                onContextMenu={handleContextMenu}
+                {...props}
+            >
+                <div ref={terminalIdRef} className="h-full w-full min-w-[1800px]" />
+            </div>
+        )
     },
 )
 

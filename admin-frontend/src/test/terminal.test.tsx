@@ -23,6 +23,7 @@ vi.mock("@/lib/utils", () => ({
 
 const attachAddonInstances: { ws: WebSocket }[] = []
 const terminalWriteCalls: string[] = []
+const terminalOpenElements: HTMLElement[] = []
 vi.mock("@xterm/addon-attach", () => ({
     AttachAddon: class {
         ws: WebSocket
@@ -49,7 +50,9 @@ vi.mock("@xterm/addon-fit", () => ({
 vi.mock("@xterm/xterm", () => ({
     Terminal: class {
         loadAddon() {}
-        open() {}
+        open(element: HTMLElement) {
+            terminalOpenElements.push(element)
+        }
         dispose() {}
         write(data: string) {
             terminalWriteCalls.push(data)
@@ -90,6 +93,7 @@ beforeEach(() => {
     FakeWebSocket.instances = []
     attachAddonInstances.length = 0
     terminalWriteCalls.length = 0
+    terminalOpenElements.length = 0
     ;(globalThis as { WebSocket: typeof WebSocket }).WebSocket =
         FakeWebSocket as unknown as typeof WebSocket
 })
@@ -145,6 +149,25 @@ test("XtermComponent writes AI command output into the same terminal once", asyn
     )
 
     expect(terminalWriteCalls).toEqual([first.text, second.text])
+})
+
+test("XtermComponent keeps long output on a horizontally scrollable terminal surface", async () => {
+    const { XtermComponent } = await import("../components/terminal")
+    const noop = () => undefined
+
+    const { container } = render(
+        <XtermComponent
+            className="h-full overflow-hidden"
+            wsUrl="/api/v1/ws/terminal/session-1"
+            setClose={noop}
+        />,
+    )
+
+    const scrollContainer = container.firstElementChild as HTMLElement
+    expect(scrollContainer.className).toContain("overflow-x-auto")
+    expect(terminalOpenElements).toHaveLength(1)
+    expect(terminalOpenElements[0]).not.toBe(scrollContainer)
+    expect(terminalOpenElements[0].className).toContain("min-w-[1800px]")
 })
 
 test("TerminalPage lets the terminal area shrink inside the dashboard viewport", async () => {
