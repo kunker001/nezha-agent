@@ -204,6 +204,13 @@ test("AI chat header wraps its actions without squeezing the title", async () =>
     expect(header?.className).toContain("flex-wrap")
 })
 
+test("AI page fixes the server from the server-list entry without a server selector", async () => {
+    renderAIPage()
+
+    expect(await screen.findAllByText("#7 edge-7")).toHaveLength(1)
+    expect(screen.getAllByRole("combobox")).toHaveLength(2)
+})
+
 test("AI chat sends confirm permission mode and mirrors executed commands in the right terminal", async () => {
     renderAIPage()
 

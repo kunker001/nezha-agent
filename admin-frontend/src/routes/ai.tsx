@@ -132,7 +132,7 @@ export default function AIPage() {
         error,
     } = useSWR<AIModelView[]>("/api/v1/ai/models", listAIModels)
     const [selectedModelID, setSelectedModelID] = useState("")
-    const [activeServerID, setActiveServerID] = useState(initialServerID)
+    const activeServerID = initialServerID
     const [dialogOpen, setDialogOpen] = useState(false)
     const [editing, setEditing] = useState<ModelFormState>(emptyForm)
     const [terminalRuns, setTerminalRuns] = useState<TerminalCommandRun[]>([])
@@ -256,7 +256,6 @@ export default function AIPage() {
                 />
                 <LiveTerminalPanel
                     serverID={activeServerID}
-                    onServerIDChange={setActiveServerID}
                     aiRuns={terminalRuns}
                 />
             </div>
@@ -771,11 +770,9 @@ function ChatBubble({
 
 function LiveTerminalPanel({
     serverID,
-    onServerIDChange,
     aiRuns,
 }: {
     serverID: string
-    onServerIDChange: (serverID: string) => void
     aiRuns: TerminalCommandRun[]
 }) {
     const { t } = useTranslation()
@@ -787,11 +784,6 @@ function LiveTerminalPanel({
     const serverOptions = useMemo(() => servers ?? [], [servers])
     const terminal = useTerminal(serverID ? Number(serverID) : undefined, connectionAttempt)
     const selectedServer = serverOptions.find((server) => String(server.id) === serverID)
-
-    useEffect(() => {
-        if (serverID && serverOptions.some((server) => String(server.id) === serverID)) return
-        if (serverOptions.length > 0) onServerIDChange(String(serverOptions[0].id))
-    }, [onServerIDChange, serverID, serverOptions])
 
     useEffect(() => {
         const nextState = serverID ? "connecting" : "disconnected"
@@ -823,18 +815,6 @@ function LiveTerminalPanel({
                     </div>
                 </div>
                 <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-                    <Select value={serverID} onValueChange={onServerIDChange}>
-                        <SelectTrigger className="w-full min-w-44 sm:w-64">
-                            <SelectValue placeholder={t("Results.SelectServer")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {serverOptions.map((server) => (
-                                <SelectItem key={server.id} value={String(server.id)}>
-                                    #{server.id} {server.name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
                     <Button
                         variant="outline"
                         size="icon"

@@ -4,7 +4,6 @@ import {
     Activity,
     ArrowLeftRight,
     Bell,
-    Bot,
     Boxes,
     Clock,
     Key,
@@ -38,12 +37,6 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
                     label: t("Server"),
                     icon: Server,
                     active: location.pathname === "/dashboard",
-                },
-                {
-                    href: "/dashboard/terminal/ai",
-                    label: t("AIOps"),
-                    icon: Bot,
-                    active: location.pathname === "/dashboard/terminal/ai",
                 },
                 {
                     href: "/dashboard/service",
@@ -87,55 +80,55 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
         },
         ...(isAdmin
             ? [
-                  {
-                      title: t("Settings"),
-                      items: [
-                          {
-                              href: "/dashboard/settings",
-                              label: t("Settings"),
-                              icon: Settings,
-                              active: location.pathname === "/dashboard/settings",
-                          },
-                          {
-                              href: "/dashboard/settings/user",
-                              label: t("User"),
-                              icon: Users,
-                              active: location.pathname === "/dashboard/settings/user",
-                          },
-                          {
-                              href: "/dashboard/settings/online-user",
-                              label: t("OnlineUser"),
-                              icon: UserCheck,
-                              active: location.pathname === "/dashboard/settings/online-user",
-                          },
-                          {
-                              href: "/dashboard/settings/waf",
-                              label: t("WAF"),
-                              icon: Shield,
-                              active: location.pathname === "/dashboard/settings/waf",
-                          },
-                          {
-                              href: "/dashboard/settings/api-tokens",
-                              label: t("ApiTokens"),
-                              icon: Key,
-                              active: location.pathname === "/dashboard/settings/api-tokens",
-                          },
-                      ],
-                  },
-              ]
+                {
+                    title: t("Settings"),
+                    items: [
+                        {
+                            href: "/dashboard/settings",
+                            label: t("Settings"),
+                            icon: Settings,
+                            active: location.pathname === "/dashboard/settings",
+                        },
+                        {
+                            href: "/dashboard/settings/user",
+                            label: t("User"),
+                            icon: Users,
+                            active: location.pathname === "/dashboard/settings/user",
+                        },
+                        {
+                            href: "/dashboard/settings/online-user",
+                            label: t("OnlineUser"),
+                            icon: UserCheck,
+                            active: location.pathname === "/dashboard/settings/online-user",
+                        },
+                        {
+                            href: "/dashboard/settings/waf",
+                            label: t("WAF"),
+                            icon: Shield,
+                            active: location.pathname === "/dashboard/settings/waf",
+                        },
+                        {
+                            href: "/dashboard/settings/api-tokens",
+                            label: t("ApiTokens"),
+                            icon: Key,
+                            active: location.pathname === "/dashboard/settings/api-tokens",
+                        },
+                    ],
+                },
+            ]
             : [
-                  {
-                      title: t("Settings"),
-                      items: [
-                          {
-                              href: "/dashboard/settings/api-tokens",
-                              label: t("ApiTokens"),
-                              icon: Key,
-                              active: location.pathname === "/dashboard/settings/api-tokens",
-                          },
-                      ],
-                  },
-              ]),
+                {
+                    title: t("Settings"),
+                    items: [
+                        {
+                            href: "/dashboard/settings/api-tokens",
+                            label: t("ApiTokens"),
+                            icon: Key,
+                            active: location.pathname === "/dashboard/settings/api-tokens",
+                        },
+                    ],
+                },
+            ]),
         {
             title: t("Profile"),
             items: [
