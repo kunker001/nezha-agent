@@ -131,3 +131,20 @@ func TestFallbackToFrontendPreservesDashboardRoutes(t *testing.T) {
 		t.Fatalf("/dashboard/assets/app.js status = %d body = %q, want admin asset", w.Code, w.Body.String())
 	}
 }
+
+func TestFallbackToFrontendPreservesTerminalRoutes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	router := newFrontendFallbackTestRouter(t)
+
+	for _, target := range []string{"/dashboard/terminal/1", "/dashboard/terminal/ai"} {
+		t.Run(target, func(t *testing.T) {
+			w := performFrontendFallbackRequest(t, router, target)
+			if w.Code != http.StatusOK {
+				t.Fatalf("%s status = %d, want %d", target, w.Code, http.StatusOK)
+			}
+			if !strings.Contains(w.Body.String(), "admin index") {
+				t.Fatalf("%s must serve admin index.html, got %q", target, w.Body.String())
+			}
+		})
+	}
+}
