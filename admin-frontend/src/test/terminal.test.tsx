@@ -22,6 +22,7 @@ vi.mock("@/lib/utils", () => ({
 }))
 
 const attachAddonInstances: { ws: WebSocket }[] = []
+const terminalWriteCalls: string[] = []
 vi.mock("@xterm/addon-attach", () => ({
     AttachAddon: class {
         ws: WebSocket
@@ -50,6 +51,9 @@ vi.mock("@xterm/xterm", () => ({
         loadAddon() {}
         open() {}
         dispose() {}
+        write(data: string) {
+            terminalWriteCalls.push(data)
+        }
     },
 }))
 
@@ -85,6 +89,7 @@ class FakeWebSocket {
 beforeEach(() => {
     FakeWebSocket.instances = []
     attachAddonInstances.length = 0
+    terminalWriteCalls.length = 0
     ;(globalThis as { WebSocket: typeof WebSocket }).WebSocket =
         FakeWebSocket as unknown as typeof WebSocket
 })
@@ -113,6 +118,33 @@ test("XtermComponent closes the previous WebSocket and re-attaches xterm when ws
     expect(firstSocket.closeCalls).toBeGreaterThanOrEqual(1)
     expect(attachAddonInstances).toHaveLength(2)
     expect(attachAddonInstances[1].ws).toBe(secondSocket as unknown as WebSocket)
+})
+
+test("XtermComponent writes AI command output into the same terminal once", async () => {
+    const { XtermComponent } = await import("../components/terminal")
+    const noop = () => undefined
+    const first = { id: "run-1", text: "$ uptime\r\nup 5 minutes\r\n" }
+
+    const { rerender } = render(
+        <XtermComponent
+            wsUrl="/api/v1/ws/terminal/session-1"
+            setClose={noop}
+            externalWrites={[first]}
+        />,
+    )
+
+    expect(terminalWriteCalls).toEqual([first.text])
+
+    const second = { id: "run-2", text: "$ df -h\r\n/dev/sda 40%\r\n" }
+    rerender(
+        <XtermComponent
+            wsUrl="/api/v1/ws/terminal/session-1"
+            setClose={noop}
+            externalWrites={[first, second]}
+        />,
+    )
+
+    expect(terminalWriteCalls).toEqual([first.text, second.text])
 })
 
 test("TerminalPage lets the terminal area shrink inside the dashboard viewport", async () => {

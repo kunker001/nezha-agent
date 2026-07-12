@@ -37,15 +37,18 @@ interface XtermProps {
     wsUrl: string
     setClose: React.Dispatch<React.SetStateAction<boolean>>
     onConnectionState?: (state: TerminalConnectionState) => void
+    externalWrites?: TerminalExternalWrite[]
 }
 
 export type TerminalConnectionState = "connecting" | "connected" | "disconnected" | "error"
+export type TerminalExternalWrite = { id: string; text: string }
 
 export const XtermComponent = forwardRef<HTMLDivElement, XtermProps & JSX.IntrinsicElements["div"]>(
-    ({ wsUrl, setClose, onConnectionState, ...props }, ref) => {
+    ({ wsUrl, setClose, onConnectionState, externalWrites = [], ...props }, ref) => {
         const terminalIdRef = useRef<HTMLDivElement>(null)
         const terminalRef = useRef<Terminal | null>(null)
         const wsRef = useRef<WebSocket | null>(null)
+        const writtenExternalIDsRef = useRef(new Set<string>())
 
         useImperativeHandle(ref, () => {
             return {
@@ -130,6 +133,7 @@ export const XtermComponent = forwardRef<HTMLDivElement, XtermProps & JSX.Intrin
                     brightWhite: "#ffffff",
                 },
             })
+            writtenExternalIDsRef.current.clear()
             const url = new URL(wsUrl, window.location.origin)
             url.protocol = url.protocol.replace("http", "ws")
             const ws = new WebSocket(url)
@@ -177,6 +181,16 @@ export const XtermComponent = forwardRef<HTMLDivElement, XtermProps & JSX.Intrin
                 if (terminalRef.current === terminal) terminalRef.current = null
             }
         }, [fitAddon, onConnectionState, onResize, setClose, wsUrl])
+
+        useEffect(() => {
+            const terminal = terminalRef.current
+            if (!terminal) return
+            for (const item of externalWrites) {
+                if (writtenExternalIDsRef.current.has(item.id)) continue
+                terminal.write(item.text)
+                writtenExternalIDsRef.current.add(item.id)
+            }
+        }, [externalWrites, wsUrl])
 
         const handleContextMenu = async (event: React.MouseEvent<HTMLDivElement>) => {
             event.preventDefault()
@@ -323,7 +337,13 @@ export const TerminalButton = ({ id, menuItem = false }: { id: number; menuItem?
     return <IconButton variant="outline" icon="terminal" onClick={handleOpenNewTab} />
 }
 
-export const AIOpsTerminalButton = ({ id, menuItem = false }: { id: number; menuItem?: boolean }) => {
+export const AIOpsTerminalButton = ({
+    id,
+    menuItem = false,
+}: {
+    id: number
+    menuItem?: boolean
+}) => {
     const { t } = useTranslation()
     const handleOpenNewTab = () => {
         window.open(`/dashboard/terminal/ai?server_id=${id}`, "_blank")

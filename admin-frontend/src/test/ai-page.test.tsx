@@ -5,7 +5,6 @@ import { beforeEach, expect, test, vi } from "vitest"
 import AIPage from "../routes/ai"
 
 const chatWithAIModel = vi.fn()
-const executeAICommand = vi.fn()
 const listAIConversationMessages = vi.fn()
 
 vi.mock("sonner", () => ({ toast: () => undefined }))
@@ -68,11 +67,24 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useTerminal", () => ({
-    default: () => null,
+    default: () => ({ session_id: "terminal-session" }),
 }))
 
 vi.mock("@/components/terminal", () => ({
-    XtermComponent: () => <div data-testid="xterm" />,
+    XtermComponent: ({
+        externalWrites = [],
+    }: {
+        externalWrites?: Array<{ id: string; text: string }>
+    }) => (
+        <div data-testid="xterm">
+            {externalWrites.flatMap((item) =>
+                item.text
+                    .split(/\r?\n/)
+                    .filter(Boolean)
+                    .map((line, index) => <div key={`${item.id}-${index}`}>{line}</div>),
+            )}
+        </div>
+    ),
 }))
 
 vi.mock("@/api/server", () => ({
@@ -84,7 +96,6 @@ vi.mock("@/api/ai", () => ({
     chatWithAIModel: (...args: unknown[]) => chatWithAIModel(...args),
     createAIModel: vi.fn(),
     deleteAIModel: vi.fn(),
-    executeAICommand: (...args: unknown[]) => executeAICommand(...args),
     listAIConversationMessages: (...args: unknown[]) => listAIConversationMessages(...args),
     listAIConversations: () =>
         Promise.resolve([
@@ -147,12 +158,6 @@ beforeEach(() => {
             },
         ],
     })
-    executeAICommand.mockResolvedValue({
-        exit_code: 0,
-        stdout: "manual ok\n",
-        stderr: "",
-        duration_ms: 12,
-    })
 })
 
 test("AI page opens history from a top button instead of showing it inline", async () => {
@@ -182,21 +187,14 @@ test("AI chat sends confirm permission mode and mirrors executed commands in the
             expect.objectContaining({ permission_mode: "confirm" }),
         ),
     )
-    await screen.findByText("$ uptime -p")
+    await screen.findByText(/\$ uptime -p/)
     await screen.findByText("up 5 minutes")
 })
 
-test("right terminal command runner executes through the AI exec API and displays output", async () => {
+test("AI page uses the user terminal without rendering a separate command console", async () => {
     renderAIPage()
 
-    const command = await screen.findByLabelText("Command")
-    fireEvent.change(command, { target: { value: "uptime" } })
-    fireEvent.click(screen.getByRole("button", { name: "Run command" }))
-
-    await waitFor(() =>
-        expect(executeAICommand).toHaveBeenCalledWith(
-            expect.objectContaining({ server_id: 7, cmd: "uptime" }),
-        ),
-    )
-    await screen.findByText("manual ok")
+    await screen.findByText("Live SSH terminal")
+    expect(screen.queryByLabelText("Command")).toBeNull()
+    expect(screen.queryByText("AI command console")).toBeNull()
 })

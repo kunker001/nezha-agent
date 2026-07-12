@@ -12,7 +12,6 @@ import {
     createAIModel,
     decideAIToolApproval,
     deleteAIModel,
-    executeAICommand,
     listAIConversationMessages,
     listAIConversations,
     listAIModels,
@@ -63,14 +62,12 @@ import {
     LoaderCircle,
     MessageSquarePlus,
     Pencil,
-    Play,
     Plus,
     RefreshCw,
     Send,
     Server,
     ShieldCheck,
     SlidersHorizontal,
-    Terminal as TerminalIcon,
     Trash2,
     Wifi,
     WifiOff,
@@ -104,13 +101,11 @@ type ChatLine = {
 
 type TerminalCommandRun = {
     id: string
-    source: "ai" | "manual"
     command: string
     serverID?: number
     status?: string
     result?: AIExecResult
     error?: string
-    createdAt: number
 }
 
 const emptyForm: ModelFormState = {
@@ -808,7 +803,6 @@ function LiveTerminalPanel({
                     </Button>
                 </div>
             </div>
-            <AICommandConsole serverID={serverID} aiRuns={aiRuns} />
             <div ref={terminalContainerRef} className="relative min-h-0 flex-1 bg-black">
                 {terminal?.session_id ? (
                     <XtermComponent
@@ -817,6 +811,7 @@ function LiveTerminalPanel({
                         wsUrl={`/api/v1/ws/terminal/${terminal.session_id}`}
                         setClose={setSessionClosed}
                         onConnectionState={setConnectionState}
+                        externalWrites={aiRuns.map(terminalRunToExternalWrite)}
                     />
                 ) : (
                     <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-400">
@@ -842,163 +837,6 @@ function LiveTerminalPanel({
                 )}
             </div>
         </section>
-    )
-}
-
-function AICommandConsole({
-    serverID,
-    aiRuns,
-}: {
-    serverID: string
-    aiRuns: TerminalCommandRun[]
-}) {
-    const { t } = useTranslation()
-    const [command, setCommand] = useState("")
-    const [manualRuns, setManualRuns] = useState<TerminalCommandRun[]>([])
-    const [running, setRunning] = useState(false)
-    const runs = [...aiRuns, ...manualRuns]
-
-    const runCommand = async () => {
-        const raw = command.trim()
-        if (!raw) {
-            toast(t("Error"), { description: t("AICommandRequired") })
-            return
-        }
-        if (!serverID) {
-            toast(t("Error"), { description: t("Results.SelectServer") })
-            return
-        }
-        const parts = splitCommandLine(raw)
-        if (parts.length === 0) {
-            toast(t("Error"), { description: t("AICommandRequired") })
-            return
-        }
-        const [cmd, ...args] = parts
-        const id = `manual-${Date.now()}`
-        setRunning(true)
-        setManualRuns((current) => [
-            ...current,
-            {
-                id,
-                source: "manual",
-                command: formatCommand(cmd, args),
-                serverID: Number(serverID),
-                status: "running",
-                createdAt: Date.now(),
-            },
-        ])
-        try {
-            const result = await executeAICommand({
-                server_id: Number(serverID),
-                cmd,
-                args,
-                timeout_seconds: 30,
-            })
-            setManualRuns((current) =>
-                current.map((run) =>
-                    run.id === id ? { ...run, status: "completed", result } : run,
-                ),
-            )
-            setCommand("")
-        } catch (e: any) {
-            setManualRuns((current) =>
-                current.map((run) =>
-                    run.id === id ? { ...run, status: "failed", error: e.message } : run,
-                ),
-            )
-            toast(t("Error"), { description: e.message })
-        } finally {
-            setRunning(false)
-        }
-    }
-
-    return (
-        <div className="shrink-0 border-b bg-neutral-950 p-3 text-neutral-100">
-            <div className="mb-2 flex items-center gap-2 text-xs font-medium text-neutral-300">
-                <TerminalIcon className="h-4 w-4" />
-                {t("AITerminalCommandConsole")}
-            </div>
-            <div className="mb-3 flex min-w-0 items-center gap-2">
-                <Label htmlFor="ai-command-console" className="sr-only">
-                    {t("AICommand")}
-                </Label>
-                <Input
-                    id="ai-command-console"
-                    className="h-9 min-w-0 flex-1 border-neutral-700 bg-neutral-900 font-mono text-sm text-neutral-100 placeholder:text-neutral-500"
-                    placeholder={t("AICommand")}
-                    value={command}
-                    onChange={(event) => setCommand(event.target.value)}
-                    onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                            event.preventDefault()
-                            void runCommand()
-                        }
-                    }}
-                />
-                <Button
-                    size="icon"
-                    variant="secondary"
-                    aria-label={t("AIRunCommand")}
-                    onClick={runCommand}
-                    disabled={running || !serverID}
-                >
-                    {running ? (
-                        <LoaderCircle className="h-4 w-4 animate-spin" />
-                    ) : (
-                        <Play className="h-4 w-4" />
-                    )}
-                </Button>
-            </div>
-            <div className="max-h-52 overflow-y-auto rounded border border-neutral-800 bg-black p-3 font-mono text-xs">
-                {runs.length === 0 ? (
-                    <div className="text-neutral-500">{t("AICommandEmptyOutput")}</div>
-                ) : (
-                    <div className="space-y-3">
-                        {runs.map((run) => (
-                            <TerminalRunView key={run.id} run={run} />
-                        ))}
-                    </div>
-                )}
-            </div>
-        </div>
-    )
-}
-
-function TerminalRunView({ run }: { run: TerminalCommandRun }) {
-    const { t } = useTranslation()
-    const result = run.result
-    return (
-        <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-emerald-300">
-                <span>{`$ ${run.command}`}</span>
-                {run.serverID && <span className="text-neutral-500">{`#${run.serverID}`}</span>}
-            </div>
-            {run.status === "running" && (
-                <div className="mt-1 text-neutral-400">{t("AICommandRunning")}</div>
-            )}
-            {run.error && <pre className="mt-1 whitespace-pre-wrap text-red-300">{run.error}</pre>}
-            {result?.error && (
-                <pre className="mt-1 whitespace-pre-wrap text-red-300">{result.error}</pre>
-            )}
-            {result?.stdout && (
-                <pre className="mt-1 whitespace-pre-wrap text-neutral-100">
-                    {result.stdout.trimEnd()}
-                </pre>
-            )}
-            {result?.stderr && (
-                <pre className="mt-1 whitespace-pre-wrap text-amber-300">
-                    {result.stderr.trimEnd()}
-                </pre>
-            )}
-            {result && (
-                <div className="mt-1 text-neutral-500">
-                    {`${t("AICommandExitCode")}: ${result.exit_code} · ${t("AICommandDuration")}: ${result.duration_ms}ms`}
-                </div>
-            )}
-            {!result && !run.error && run.status && run.status !== "running" && (
-                <div className="mt-1 text-neutral-400">{run.status}</div>
-            )}
-        </div>
     )
 }
 
@@ -1034,13 +872,11 @@ function toolCallsToTerminalRuns(toolCalls: AIChatToolCall[]): TerminalCommandRu
             const argv = arrayField(args, "args")
             return {
                 id: `ai-${stamp}-${index}-${call.id ?? call.approval_id ?? "tool"}`,
-                source: "ai",
                 command: formatCommand(cmd, argv),
                 serverID: numberField(args, "server_id"),
                 status: call.status,
                 result: normalizeExecResult(call.result),
                 error: call.error,
-                createdAt: stamp + index,
             }
         })
         .filter((run): run is TerminalCommandRun => run !== null)
@@ -1101,41 +937,22 @@ function formatCommand(cmd: string, args: string[] = []): string {
     return [cmd, ...args].filter(Boolean).join(" ")
 }
 
-function formatToolCall(call: AIChatToolCall): string {
-    return JSON.stringify(call, null, 2)
+function terminalRunToExternalWrite(run: TerminalCommandRun): { id: string; text: string } {
+    const lines = ["", `$ ${run.command}${run.serverID ? `  #${run.serverID}` : ""}`]
+    if (run.result?.stdout) lines.push(run.result.stdout.trimEnd())
+    if (run.result?.stderr) lines.push(run.result.stderr.trimEnd())
+    if (run.result?.error) lines.push(run.result.error)
+    if (run.error) lines.push(run.error)
+    if (run.result) {
+        lines.push(`[exit ${run.result.exit_code}, ${run.result.duration_ms}ms]`)
+    } else if (run.status) {
+        lines.push(`[${run.status}]`)
+    }
+    return { id: run.id, text: `${lines.join("\r\n")}\r\n` }
 }
 
-function splitCommandLine(input: string): string[] {
-    const tokens: string[] = []
-    let current = ""
-    let quote: '"' | "'" | "" = ""
-    let escaping = false
-
-    for (const char of input.trim()) {
-        if (escaping) {
-            current += char
-            escaping = false
-            continue
-        }
-        if (char === "\\" && quote !== "'") {
-            escaping = true
-            continue
-        }
-        if ((char === '"' || char === "'") && (!quote || quote === char)) {
-            quote = quote ? "" : char
-            continue
-        }
-        if (!quote && /\s/.test(char)) {
-            if (current) {
-                tokens.push(current)
-                current = ""
-            }
-            continue
-        }
-        current += char
-    }
-    if (current) tokens.push(current)
-    return tokens
+function formatToolCall(call: AIChatToolCall): string {
+    return JSON.stringify(call, null, 2)
 }
 
 function messagesToLines(messages: AIMessage[]): ChatLine[] {
