@@ -188,7 +188,7 @@ export const XtermComponent = forwardRef<HTMLDivElement, XtermProps & JSX.Intrin
             if (!terminal) return
             for (const item of externalWrites) {
                 if (writtenExternalIDsRef.current.has(item.id)) continue
-                terminal.write(item.text)
+                terminal.write(item.text.replace(/\r?\n/g, "\r\n"))
                 writtenExternalIDsRef.current.add(item.id)
             }
         }, [externalWrites, wsUrl])

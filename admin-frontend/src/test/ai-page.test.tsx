@@ -175,6 +175,18 @@ test("AI page opens history from a top button instead of showing it inline", asy
     await screen.findByText("disk is healthy")
 })
 
+test("AI chat header wraps its actions without squeezing the title", async () => {
+    renderAIPage()
+
+    const title = await screen.findByText("AI Ops chat")
+    const titleRow = title.closest("div.flex")
+    const header = titleRow?.parentElement?.parentElement
+
+    expect(title.className).toContain("whitespace-nowrap")
+    expect(titleRow?.parentElement?.className).toContain("min-w-28")
+    expect(header?.className).toContain("flex-wrap")
+})
+
 test("AI chat sends confirm permission mode and mirrors executed commands in the right terminal", async () => {
     renderAIPage()
 

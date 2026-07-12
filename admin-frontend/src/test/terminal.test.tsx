@@ -151,6 +151,27 @@ test("XtermComponent writes AI command output into the same terminal once", asyn
     expect(terminalWriteCalls).toEqual([first.text, second.text])
 })
 
+test("XtermComponent returns the cursor to column zero for AI output line feeds", async () => {
+    const { XtermComponent } = await import("../components/terminal")
+    const noop = () => undefined
+    const output = {
+        id: "run-lf",
+        text: "$ free -h\nMem: 15Gi 3Gi 12Gi\r\nSwap: 0B 0B 0B\n",
+    }
+
+    render(
+        <XtermComponent
+            wsUrl="/api/v1/ws/terminal/session-1"
+            setClose={noop}
+            externalWrites={[output]}
+        />,
+    )
+
+    expect(terminalWriteCalls).toEqual([
+        "$ free -h\r\nMem: 15Gi 3Gi 12Gi\r\nSwap: 0B 0B 0B\r\n",
+    ])
+})
+
 test("XtermComponent keeps long output on a horizontally scrollable terminal surface", async () => {
     const { XtermComponent } = await import("../components/terminal")
     const noop = () => undefined

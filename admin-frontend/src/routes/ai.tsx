@@ -417,17 +417,17 @@ function ConversationWorkspace({
 
     return (
         <section className="flex h-[calc(100dvh-10rem)] min-h-[560px] min-w-0 flex-col overflow-hidden rounded-md border bg-background xl:h-auto xl:min-h-0">
-            <div className="flex shrink-0 items-center justify-between border-b px-4 py-3">
-                <div className="min-w-0">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+                <div className="min-w-28 flex-1">
                     <div className="flex items-center gap-2">
                         <Bot className="h-4 w-4" />
-                        <h3 className="font-semibold">{t("AIOpsChat")}</h3>
+                        <h3 className="whitespace-nowrap font-semibold">{t("AIOpsChat")}</h3>
                     </div>
                     <div className="truncate text-xs text-muted-foreground">
                         {model ? `${model.name} / ${model.model}` : t("SelectAIModel")}
                     </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
                     <HistoryPopover
                         conversations={conversations ?? []}
                         conversationID={conversationID}
