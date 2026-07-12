@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest"
 import {
     chatWithAIModel,
     createAIModel,
+    decideAIToolApproval,
     deleteAIModel,
     executeAICommand,
     listAIConversationMessages,
@@ -150,9 +151,52 @@ test("chatWithAIModel POSTs chat payload", async () => {
         message: "check",
         server_ids: [1, 2],
         max_tool_rounds: 2,
+        permission_mode: "confirm",
     })
     expect(captured.server_ids).toEqual([1, 2])
+    expect(captured.permission_mode).toBe("confirm")
     expect(got.answer).toBe("done")
+})
+
+test("decideAIToolApproval POSTs approval decision", async () => {
+    let captured: any
+    globalThis.fetch = vi.fn(async (input: any, init?: any) => {
+        captured = {
+            url: String(input),
+            method: String(init?.method ?? ""),
+            body: init?.body ? JSON.parse(init.body as string) : null,
+        }
+        return new Response(
+            JSON.stringify({
+                success: true,
+                data: {
+                    approval: {
+                        id: 17,
+                        conversation_id: 8,
+                        batch_id: "batch",
+                        tool_call_id: "call",
+                        tool_name: "server.exec",
+                        arguments: { server_id: 7, cmd: "uptime" },
+                        status: "succeeded",
+                        expires_at: "2026-01-01T00:00:00Z",
+                        created_at: "2026-01-01T00:00:00Z",
+                        updated_at: "2026-01-01T00:00:00Z",
+                    },
+                },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+        )
+    }) as unknown as typeof fetch
+
+    const got = await decideAIToolApproval(17, {
+        approved: true,
+        reason: "looks safe",
+    })
+
+    expect(captured.method).toBe("POST")
+    expect(captured.url).toContain("/api/v1/ai/approvals/17")
+    expect(captured.body).toEqual({ approved: true, reason: "looks safe" })
+    expect(got.approval.status).toBe("succeeded")
 })
 
 test("listAIConversations filters by model_id", async () => {
@@ -182,7 +226,15 @@ test("listAIConversationMessages GETs history messages", async () => {
         return new Response(
             JSON.stringify({
                 success: true,
-                data: [{ id: 1, conversation_id: 8, role: "assistant", content: "done", created_at: "" }],
+                data: [
+                    {
+                        id: 1,
+                        conversation_id: 8,
+                        role: "assistant",
+                        content: "done",
+                        created_at: "",
+                    },
+                ],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
         )
