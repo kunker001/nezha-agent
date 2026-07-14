@@ -88,10 +88,29 @@ func requireAgentSupportsDeploy(server *model.Server) error {
 	if compareSemver(server.Host.Version, MCPMinAgentVersion) < 0 {
 		return errors.New("agent v2.1.0 or newer is required for deployment")
 	}
-	if !strings.EqualFold(server.Host.Platform, "linux") {
+	if !isLinuxAgentPlatform(server.Host.Platform) {
 		return errors.New("service deployment currently supports Linux agents only")
 	}
 	return nil
+}
+
+func isLinuxAgentPlatform(platform string) bool {
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if platform == "" {
+		return false
+	}
+	linuxMarkers := []string{
+		"linux", "ubuntu", "debian", "raspbian", "centos", "fedora", "rhel", "red hat",
+		"rocky", "alma", "alpine", "arch", "manjaro", "gentoo", "suse", "nixos", "kali",
+		"oracle", "amzn", "amazon", "void", "deepin", "uos", "anolis", "opencloudos",
+		"tencentos", "openeuler",
+	}
+	for _, marker := range linuxMarkers {
+		if strings.Contains(platform, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 type deployProgressReader struct {

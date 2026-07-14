@@ -63,6 +63,40 @@ function compareAgentVersion(left: string, right: string) {
     return 0
 }
 
+function isLinuxPlatform(platform: string) {
+    const value = platform.trim().toLowerCase()
+    const linuxMarkers = [
+        "linux",
+        "ubuntu",
+        "debian",
+        "raspbian",
+        "centos",
+        "fedora",
+        "rhel",
+        "red hat",
+        "rocky",
+        "alma",
+        "alpine",
+        "arch",
+        "manjaro",
+        "gentoo",
+        "suse",
+        "nixos",
+        "kali",
+        "oracle",
+        "amzn",
+        "amazon",
+        "void",
+        "deepin",
+        "uos",
+        "anolis",
+        "opencloudos",
+        "tencentos",
+        "openeuler",
+    ]
+    return value.length > 0 && linuxMarkers.some((marker) => value.includes(marker))
+}
+
 function ReleaseDialog({
     open,
     onOpenChange,
@@ -236,7 +270,7 @@ function ReleaseDialog({
                                     )
                                     .map((server) => {
                                         const compatible =
-                                            server.host?.platform?.toLowerCase() === "linux" &&
+                                            isLinuxPlatform(server.host?.platform || "") &&
                                             compareAgentVersion(
                                                 server.host?.version || "",
                                                 "2.1.0",
