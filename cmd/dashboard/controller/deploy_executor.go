@@ -172,11 +172,16 @@ func executeDeployTarget(ctx context.Context, release *model.DeployRelease, targ
 	if !artifact.IsDir {
 		cwd = path.Dir(release.TargetPath)
 	}
+	scriptContent := target.ScriptContent
+	if scriptContent == "" {
+		scriptContent = release.ScriptContent
+	}
 	result, err := agent.Exec(ctx, target.ServerID, model.ExecRequest{
-		Cmd: "/bin/sh", Args: []string{"-s"}, Cwd: cwd, Stdin: release.ScriptContent,
+		Cmd: "/bin/sh", Args: []string{"-s"}, Cwd: cwd, Stdin: scriptContent,
 		TimeoutSeconds: release.TimeoutSeconds, MaxOutputBytes: deployOutputLimit,
 		Env: map[string]string{
 			"NEZHA_RELEASE_ID": fmt.Sprint(release.ID), "NEZHA_RELEASE_NAME": release.Name,
+			"NEZHA_TEMPLATE_ID": fmt.Sprint(release.TemplateID), "NEZHA_TEMPLATE_NAME": release.TemplateName,
 			"NEZHA_SERVER_ID": fmt.Sprint(target.ServerID), "NEZHA_SERVER_NAME": target.ServerName,
 			"NEZHA_SOURCE_NAME": release.SourceName, "NEZHA_TARGET_PATH": release.TargetPath,
 		},

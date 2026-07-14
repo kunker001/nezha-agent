@@ -99,7 +99,8 @@ func InitDBFromPath(path string) error {
 		model.WAF{}, model.Oauth2Bind{}, model.ServerTransfer{}, model.JWTSession{},
 		model.APIToken{}, model.MCPAuditLog{}, model.PortForward{}, model.ServerConnectivityLog{},
 		model.AIModel{}, model.AIConversation{}, model.AIMessage{}, model.AIToolApproval{},
-		model.DeployScript{}, model.DeployRelease{}, model.DeployReleaseTarget{})
+		model.DeployScript{}, model.DeployTemplate{}, model.DeployTemplateTarget{},
+		model.DeployRelease{}, model.DeployReleaseTarget{})
 	if err != nil {
 		return err
 	}

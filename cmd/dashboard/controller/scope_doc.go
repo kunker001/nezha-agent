@@ -82,6 +82,12 @@
 //	POST   /api/v1/batch-delete/cron                 nezha:cron:delete
 //
 //	GET    /api/v1/deploy/scripts                    nezha:server:read
+//	GET    /api/v1/deploy/templates                  nezha:server:read
+//	GET    /api/v1/deploy/templates/{id}             nezha:server:read
+//	POST   /api/v1/deploy/templates                  nezha:server:write + nezha:server:exec
+//	PATCH  /api/v1/deploy/templates/{id}             nezha:server:write + nezha:server:exec
+//	POST   /api/v1/deploy/templates/{id}/copy        nezha:server:write + nezha:server:exec
+//	POST   /api/v1/batch-delete/deploy/templates     nezha:server:write + nezha:server:exec
 //	POST   /api/v1/deploy/scripts                    nezha:server:write + nezha:server:exec
 //	PATCH  /api/v1/deploy/scripts/{id}               nezha:server:write + nezha:server:exec
 //	POST   /api/v1/batch-delete/deploy/scripts       nezha:server:write + nezha:server:exec

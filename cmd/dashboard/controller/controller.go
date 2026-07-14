@@ -183,6 +183,12 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.POST("/batch-delete/cron", restScopeMiddleware(model.ScopeCronDelete), commonHandler(batchDeleteCron))
 
 	// service deployment
+	auth.GET("/deploy/templates", restScopeMiddleware(model.ScopeServerRead), listHandler(listDeployTemplates))
+	auth.GET("/deploy/templates/:id", restScopeMiddleware(model.ScopeServerRead), commonHandler(getDeployTemplate))
+	auth.POST("/deploy/templates", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(createDeployTemplate))
+	auth.PATCH("/deploy/templates/:id", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(updateDeployTemplate))
+	auth.POST("/deploy/templates/:id/copy", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(copyDeployTemplate))
+	auth.POST("/batch-delete/deploy/templates", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(batchDeleteDeployTemplates))
 	auth.GET("/deploy/scripts", restScopeMiddleware(model.ScopeServerRead), listHandler(listDeployScripts))
 	auth.POST("/deploy/scripts", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(createDeployScript))
 	auth.PATCH("/deploy/scripts/:id", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(updateDeployScript))

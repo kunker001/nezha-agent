@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -43,7 +42,7 @@ func getDeployRelease(c *gin.Context) (*model.DeployRelease, error) {
 }
 
 func createDeployRelease(c *gin.Context) (uint64, error) {
-	const multipartOverheadLimit = 4 << 20
+	const multipartOverheadLimit = 12 << 20
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, model.MCPFsTransferMaxSize+multipartOverheadLimit)
 	if err := c.Request.ParseMultipartForm(8 << 20); err != nil {
 		return 0, fmt.Errorf("invalid or oversized deployment request: %w", err)
@@ -52,8 +51,8 @@ func createDeployRelease(c *gin.Context) (uint64, error) {
 		defer c.Request.MultipartForm.RemoveAll()
 	}
 	metadata := c.PostForm("metadata")
-	if len(metadata) == 0 || len(metadata) > 1<<20 {
-		return 0, errors.New("deployment metadata is required and must not exceed 1 MiB")
+	if len(metadata) == 0 || len(metadata) > 8<<20 {
+		return 0, errors.New("deployment metadata is required and must not exceed 8 MiB")
 	}
 	var form model.DeployReleaseForm
 	if err := json.Unmarshal([]byte(metadata), &form); err != nil {
@@ -62,18 +61,30 @@ func createDeployRelease(c *gin.Context) (uint64, error) {
 	if err := validateDeployReleaseForm(&form); err != nil {
 		return 0, err
 	}
-	servers, err := resolveDeployServers(c, form.ServerIDs)
-	if err != nil {
-		return 0, err
-	}
-
 	release := model.DeployRelease{
 		Common: model.Common{UserID: getUid(c)}, Name: strings.TrimSpace(form.Name), SourceType: form.SourceType,
 		TargetPath: strings.TrimSpace(form.TargetPath), ScriptSource: form.ScriptSource, ScriptID: form.ScriptID,
-		TimeoutSeconds: form.TimeoutSeconds, Status: model.DeployStatusPending, ServerIDs: form.ServerIDs,
+		TimeoutSeconds: form.TimeoutSeconds, Status: model.DeployStatusPending,
 	}
-	if err := snapshotDeployScript(c, &release, &form); err != nil {
-		return 0, err
+	var err error
+	var resolvedTargets []resolvedDeployTarget
+	if len(form.Targets) > 0 {
+		resolvedTargets, err = resolveTemplateReleaseTargets(c, &release, &form)
+		if err != nil {
+			return 0, err
+		}
+	} else {
+		servers, err := resolveDeployServers(c, form.ServerIDs)
+		if err != nil {
+			return 0, err
+		}
+		release.ServerIDs = append([]uint64(nil), form.ServerIDs...)
+		if err := snapshotDeployScript(c, &release, &form); err != nil {
+			return 0, err
+		}
+		for _, server := range servers {
+			resolvedTargets = append(resolvedTargets, resolvedDeployTarget{Server: server, ScriptSource: release.ScriptSource, ScriptID: release.ScriptID, ScriptName: release.ScriptName, ScriptContent: release.ScriptContent, ChangeKind: model.DeployChangeUnchanged})
+		}
 	}
 	var uploadDir string
 	if form.SourceType == model.DeploySourceLocal {
@@ -102,11 +113,13 @@ func createDeployRelease(c *gin.Context) (uint64, error) {
 		if err := tx.Create(&release).Error; err != nil {
 			return err
 		}
-		targets := make([]model.DeployReleaseTarget, 0, len(servers))
-		for _, server := range servers {
+		targets := make([]model.DeployReleaseTarget, 0, len(resolvedTargets))
+		for _, item := range resolvedTargets {
 			targets = append(targets, model.DeployReleaseTarget{
-				Common: model.Common{UserID: release.UserID}, ReleaseID: release.ID, ServerID: server.ID,
-				ServerName: server.Name, Status: model.DeployTargetPending, Phase: model.DeployPhaseWaiting,
+				Common: model.Common{UserID: release.UserID}, ReleaseID: release.ID, ServerID: item.Server.ID,
+				ServerName: item.Server.Name, Status: model.DeployTargetPending, Phase: model.DeployPhaseWaiting,
+				TemplateTargetID: item.TemplateTargetID, ScriptSource: item.ScriptSource, ScriptID: item.ScriptID,
+				ScriptName: item.ScriptName, ScriptContent: item.ScriptContent, ChangeKind: item.ChangeKind,
 			})
 		}
 		return tx.Create(&targets).Error
@@ -122,17 +135,22 @@ func createDeployRelease(c *gin.Context) (uint64, error) {
 
 func validateDeployReleaseForm(form *model.DeployReleaseForm) error {
 	form.Name = strings.TrimSpace(form.Name)
-	if form.Name == "" || len(form.Name) > 100 || strings.TrimSpace(form.TargetPath) == "" || len(form.ServerIDs) == 0 {
+	if form.Name == "" || len(form.Name) > 100 || strings.TrimSpace(form.TargetPath) == "" {
 		return errors.New("name, target path and at least one server are required")
 	}
-	if !path.IsAbs(form.TargetPath) || strings.ContainsRune(form.TargetPath, 0) || strings.Contains(form.TargetPath, "\\") {
-		return errors.New("target path must be an absolute Linux path")
+	if err := validateLinuxTargetPath(form.TargetPath); err != nil {
+		return err
 	}
 	if form.SourceType != model.DeploySourceLocal && form.SourceType != model.DeploySourceUpload {
 		return errors.New("invalid source type")
 	}
-	if form.ScriptSource != model.DeployScriptLibrary && form.ScriptSource != model.DeployScriptInline {
-		return errors.New("invalid script source")
+	if len(form.Targets) == 0 {
+		if len(form.ServerIDs) == 0 {
+			return errors.New("at least one server is required")
+		}
+		if form.ScriptSource != model.DeployScriptLibrary && form.ScriptSource != model.DeployScriptInline {
+			return errors.New("invalid script source")
+		}
 	}
 	if form.TimeoutSeconds == 0 {
 		form.TimeoutSeconds = 300
@@ -144,6 +162,50 @@ func validateDeployReleaseForm(form *model.DeployReleaseForm) error {
 		return errors.New("inline script must not exceed 1 MiB")
 	}
 	return nil
+}
+
+func resolveTemplateReleaseTargets(c *gin.Context, release *model.DeployRelease, form *model.DeployReleaseForm) ([]resolvedDeployTarget, error) {
+	if form.TemplateID == 0 {
+		return nil, errors.New("deployment template is required")
+	}
+	var template model.DeployTemplate
+	if err := singleton.DB.Preload("Targets").First(&template, form.TemplateID).Error; err != nil {
+		return nil, errors.New("deployment template does not exist")
+	}
+	if !template.HasPermission(c) {
+		return nil, singleton.Localizer.ErrorT("permission denied")
+	}
+	resolved, err := resolveDeployTargetForms(c, form.Targets)
+	if err != nil {
+		return nil, err
+	}
+	baseline := make(map[uint64]model.DeployTemplateTarget, len(template.Targets))
+	for _, target := range template.Targets {
+		baseline[target.ServerID] = target
+	}
+	release.TemplateID, release.TemplateName = template.ID, template.Name
+	release.ServerIDs = make([]uint64, 0, len(resolved))
+	finalServers := make(map[uint64]struct{}, len(resolved))
+	for i := range resolved {
+		serverID := resolved[i].Server.ID
+		release.ServerIDs = append(release.ServerIDs, serverID)
+		finalServers[serverID] = struct{}{}
+		if original, exists := baseline[serverID]; exists {
+			resolved[i].TemplateTargetID = original.ID
+			resolved[i].ChangeKind = model.DeployChangeUnchanged
+			if original.ScriptSource != resolved[i].ScriptSource || original.ScriptID != resolved[i].ScriptID || (original.ScriptSource == model.DeployScriptInline && (original.ScriptName != resolved[i].ScriptName || original.ScriptContent != resolved[i].ScriptContent)) {
+				resolved[i].ChangeKind = model.DeployChangeScriptReplaced
+			}
+		} else {
+			resolved[i].ChangeKind = model.DeployChangeServerAdded
+		}
+	}
+	for serverID := range baseline {
+		if _, exists := finalServers[serverID]; !exists {
+			release.RemovedServerIDs = append(release.RemovedServerIDs, serverID)
+		}
+	}
+	return resolved, nil
 }
 
 func resolveDeployServers(c *gin.Context, ids []uint64) ([]*model.Server, error) {
@@ -282,7 +344,7 @@ func copyDeployRelease(c *gin.Context) (uint64, error) {
 		}
 		targets := make([]model.DeployReleaseTarget, 0, len(source.Targets))
 		for _, old := range source.Targets {
-			targets = append(targets, model.DeployReleaseTarget{Common: model.Common{UserID: getUid(c)}, ReleaseID: copyRow.ID, ServerID: old.ServerID, ServerName: old.ServerName, Status: model.DeployTargetPending, Phase: model.DeployPhaseWaiting})
+			targets = append(targets, model.DeployReleaseTarget{Common: model.Common{UserID: getUid(c)}, ReleaseID: copyRow.ID, ServerID: old.ServerID, ServerName: old.ServerName, Status: model.DeployTargetPending, Phase: model.DeployPhaseWaiting, TemplateTargetID: old.TemplateTargetID, ScriptSource: old.ScriptSource, ScriptID: old.ScriptID, ScriptName: old.ScriptName, ScriptContent: old.ScriptContent, ChangeKind: old.ChangeKind})
 		}
 		return tx.Create(&targets).Error
 	})
