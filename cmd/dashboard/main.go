@@ -43,6 +43,9 @@ var (
 )
 
 func initSystem(bus chan<- *model.Service) error {
+	if err := os.MkdirAll(singleton.Conf.DeployLocalRoot, 0750); err != nil {
+		return fmt.Errorf("create deploy_local_root: %w", err)
+	}
 	var usersCount int64
 	if err := singleton.DB.Model(&model.User{}).Count(&usersCount).Error; err != nil {
 		return err
@@ -74,6 +77,9 @@ func initSystem(bus chan<- *model.Service) error {
 	}
 
 	if err := singleton.StartJWTSessionGC(); err != nil {
+		return err
+	}
+	if err := controller.RecoverInterruptedDeployments(); err != nil {
 		return err
 	}
 	return nil

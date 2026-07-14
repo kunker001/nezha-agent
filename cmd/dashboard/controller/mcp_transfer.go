@@ -945,7 +945,11 @@ func xferSizeFromU64(raw uint64) (int64, error) {
 //
 // 任何步骤失败都会 CloseStream 释放资源；调用方只需在 defer cleanup() 即可。
 func openFsTransferStream(ctx context.Context, serverID uint64, req *model.FsTransferRequest) (io.ReadWriteCloser, func(), error) {
-	if singleton.Conf == nil || !singleton.Conf.MCPEnabled() {
+	return openAgentFsTransferStream(ctx, serverID, req, rpc.PurposeMCPTransfer, true)
+}
+
+func openAgentFsTransferStream(ctx context.Context, serverID uint64, req *model.FsTransferRequest, purpose rpc.StreamPurpose, requireMCP bool) (io.ReadWriteCloser, func(), error) {
+	if requireMCP && (singleton.Conf == nil || !singleton.Conf.MCPEnabled()) {
 		return nil, func() {}, errors.New("MCP is disabled by the dashboard administrator")
 	}
 	server, _ := singleton.ServerShared.Get(serverID)
@@ -962,7 +966,7 @@ func openFsTransferStream(ctx context.Context, serverID uint64, req *model.FsTra
 	}
 	req.StreamID = streamId
 
-	if err := rpc.NezhaHandlerSingleton.CreateStreamWithPurpose(streamId, 0, serverID, rpc.PurposeMCPTransfer); err != nil {
+	if err := rpc.NezhaHandlerSingleton.CreateStreamWithPurpose(streamId, 0, serverID, purpose); err != nil {
 		return nil, func() {}, err
 	}
 	cleanup := func() { _ = rpc.NezhaHandlerSingleton.CloseStream(streamId) }
@@ -975,7 +979,7 @@ func openFsTransferStream(ctx context.Context, serverID uint64, req *model.FsTra
 	// 关闭 entry-check 与 SendTask 之间的 TOCTOU：stream 已注册后再复查一次
 	// kill switch / ctx 取消，确保 disable sweep 要么扫到这条已注册 stream、
 	// 要么这里读到 disabled，绝不会在禁用/吊销后仍把 transfer 任务发给 agent。
-	if singleton.Conf == nil || !singleton.Conf.MCPEnabled() {
+	if requireMCP && (singleton.Conf == nil || !singleton.Conf.MCPEnabled()) {
 		cleanup()
 		return nil, func() {}, errors.New("MCP is disabled by the dashboard administrator")
 	}

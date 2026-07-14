@@ -97,6 +97,44 @@ export async function fetcher<T>(method: FetcherMethod, path: string, data?: any
     return undefined as T
 }
 
+export function formDataFetcher<T>(
+    path: string,
+    data: FormData,
+    onProgress?: (percent: number) => void,
+): Promise<T> {
+    return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest()
+        request.open("POST", path)
+        for (const [name, value] of Object.entries(csrfHeaders(FetcherMethod.POST, path))) {
+            request.setRequestHeader(name, value)
+        }
+        request.upload.onprogress = (event) => {
+            if (event.lengthComputable && onProgress) {
+                onProgress(Math.round((event.loaded / event.total) * 100))
+            }
+        }
+        request.onerror = () => reject(new Error("network error"))
+        request.onload = () => {
+            if (request.status < 200 || request.status >= 300) {
+                reject(new Error(request.statusText || `HTTP ${request.status}`))
+                return
+            }
+            try {
+                const payload = JSON.parse(request.responseText) as CommonResponse<T>
+                if (!payload.success) {
+                    reject(new Error(payload.error))
+                    return
+                }
+                triggerAutoRefresh()
+                resolve(payload.data)
+            } catch {
+                reject(new Error("invalid server response"))
+            }
+        }
+        request.send(data)
+    })
+}
+
 // Refresh route is POST behind the CSRF gate. Defer until an nz-csrf cookie is
 // available: firing without the header would only 403 and burn the 1h throttle,
 // stranding sessions that predate the cookie until the backend seeds one on a

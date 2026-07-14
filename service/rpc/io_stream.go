@@ -20,6 +20,7 @@ type StreamPurpose uint8
 const (
 	PurposeLegacy StreamPurpose = iota
 	PurposeMCPTransfer
+	PurposeDeployTransfer
 )
 
 type ioStreamContext struct {

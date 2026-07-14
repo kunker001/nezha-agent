@@ -64,7 +64,8 @@ type ConfigDashboard struct {
 	// GHSA-x6fg-52vr-hj4w：反代部署下 dashboard 的对外域名进程自身看不到，
 	// InstallHost/ListenHost 无法覆盖。运维在此用逗号分隔声明这些对外 host，
 	// 成员便无法注册与之冲突的 NAT 域名抢占路由。
-	EnableAIOps bool `koanf:"enable_ai_ops" json:"enable_ai_ops,omitempty"`
+	EnableAIOps     bool   `koanf:"enable_ai_ops" json:"enable_ai_ops,omitempty"`
+	DeployLocalRoot string `koanf:"deploy_local_root" json:"deploy_local_root,omitempty"`
 
 	ReservedHosts string `koanf:"reserved_hosts" json:"reserved_hosts,omitempty"`
 
@@ -211,6 +212,9 @@ func (c *Config) Read(path string, frontendTemplates []FrontendTemplate) error {
 	}
 	if c.Cover == 0 {
 		c.Cover = 1
+	}
+	if strings.TrimSpace(c.DeployLocalRoot) == "" {
+		c.DeployLocalRoot = filepath.Clean("data/deploy/sources")
 	}
 	if envSecret := os.Getenv(JWTSecretEnvKey); envSecret != "" {
 		c.JWTSecretKey = envSecret

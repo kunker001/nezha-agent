@@ -182,6 +182,18 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.POST("/cron/:id/manual", restScopeMiddleware(model.ScopeCronExec), commonHandler(manualTriggerCron))
 	auth.POST("/batch-delete/cron", restScopeMiddleware(model.ScopeCronDelete), commonHandler(batchDeleteCron))
 
+	// service deployment
+	auth.GET("/deploy/scripts", restScopeMiddleware(model.ScopeServerRead), listHandler(listDeployScripts))
+	auth.POST("/deploy/scripts", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(createDeployScript))
+	auth.PATCH("/deploy/scripts/:id", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(updateDeployScript))
+	auth.POST("/batch-delete/deploy/scripts", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(batchDeleteDeployScripts))
+	auth.GET("/deploy/releases", restScopeMiddleware(model.ScopeServerRead), listHandler(listDeployReleases))
+	auth.GET("/deploy/releases/:id", restScopeMiddleware(model.ScopeServerRead), commonHandler(getDeployRelease))
+	auth.POST("/deploy/releases", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(createDeployRelease))
+	auth.POST("/deploy/releases/:id/run", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(runDeployRelease))
+	auth.POST("/deploy/releases/:id/copy", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(copyDeployRelease))
+	auth.POST("/batch-delete/deploy/releases", restScopeAllOf(model.ScopeServerWrite, model.ScopeServerExec), commonHandler(batchDeleteDeployReleases))
+
 	auth.GET("/ddns", restScopeMiddleware(model.ScopeDDNSRead), listHandler(listDDNS))
 	auth.GET("/ddns/providers", restScopeMiddleware(model.ScopeDDNSRead), commonHandler(listProviders))
 	auth.POST("/ddns", restScopeMiddleware(model.ScopeDDNSWrite), commonHandler(createDDNS))
@@ -435,6 +447,7 @@ func fallbackToFrontend(frontendDist fs.FS) func(*gin.Context) {
 		regexp.MustCompile(`^/dashboard/login$`),
 		regexp.MustCompile(`^/dashboard/service$`),
 		regexp.MustCompile(`^/dashboard/cron$`),
+		regexp.MustCompile(`^/dashboard/deploy$`),
 		regexp.MustCompile(`^/dashboard/notification$`),
 		regexp.MustCompile(`^/dashboard/alert-rule$`),
 		regexp.MustCompile(`^/dashboard/ddns$`),

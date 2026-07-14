@@ -81,6 +81,17 @@
 //	POST   /api/v1/cron/{id}/manual                  nezha:cron:exec
 //	POST   /api/v1/batch-delete/cron                 nezha:cron:delete
 //
+//	GET    /api/v1/deploy/scripts                    nezha:server:read
+//	POST   /api/v1/deploy/scripts                    nezha:server:write + nezha:server:exec
+//	PATCH  /api/v1/deploy/scripts/{id}               nezha:server:write + nezha:server:exec
+//	POST   /api/v1/batch-delete/deploy/scripts       nezha:server:write + nezha:server:exec
+//	GET    /api/v1/deploy/releases                   nezha:server:read
+//	GET    /api/v1/deploy/releases/{id}              nezha:server:read
+//	POST   /api/v1/deploy/releases                   nezha:server:write + nezha:server:exec
+//	POST   /api/v1/deploy/releases/{id}/run          nezha:server:write + nezha:server:exec
+//	POST   /api/v1/deploy/releases/{id}/copy         nezha:server:write + nezha:server:exec
+//	POST   /api/v1/batch-delete/deploy/releases      nezha:server:write + nezha:server:exec
+//
 //	GET    /api/v1/ddns                              nezha:ddns:read
 //	GET    /api/v1/ddns/providers                    nezha:ddns:read
 //	POST   /api/v1/ddns                              nezha:ddns:write

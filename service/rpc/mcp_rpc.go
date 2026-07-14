@@ -104,6 +104,12 @@ func CallAgentForAIOps(ctx context.Context, serverID uint64, taskType uint64, pa
 	return callAgent(ctx, serverID, taskType, params, timeout, true)
 }
 
+// CallAgentForDeploy uses the authenticated request/response channel without
+// coupling an internal release to the externally exposed MCP switch.
+func CallAgentForDeploy(ctx context.Context, serverID uint64, taskType uint64, params any, timeout time.Duration) (json.RawMessage, error) {
+	return callAgent(ctx, serverID, taskType, params, timeout, true)
+}
+
 func callAgent(ctx context.Context, serverID uint64, taskType uint64, params any, timeout time.Duration, bypassMCPKillSwitch bool) (json.RawMessage, error) {
 	if !model.IsMCPRPCResult(taskType) {
 		return nil, errors.New("CallAgent: task type is not registered as MCP RPC")

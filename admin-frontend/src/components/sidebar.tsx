@@ -7,6 +7,7 @@ import {
     Boxes,
     Clock,
     Key,
+    Rocket,
     Server,
     Settings,
     Shield,
@@ -50,6 +51,12 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
                     icon: Clock,
                     active: location.pathname === "/dashboard/cron",
                 },
+                {
+                    href: "/dashboard/deploy",
+                    label: t("ServiceDeployment"),
+                    icon: Rocket,
+                    active: location.pathname === "/dashboard/deploy",
+                },
             ],
         },
         {
@@ -80,55 +87,55 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
         },
         ...(isAdmin
             ? [
-                {
-                    title: t("Settings"),
-                    items: [
-                        {
-                            href: "/dashboard/settings",
-                            label: t("Settings"),
-                            icon: Settings,
-                            active: location.pathname === "/dashboard/settings",
-                        },
-                        {
-                            href: "/dashboard/settings/user",
-                            label: t("User"),
-                            icon: Users,
-                            active: location.pathname === "/dashboard/settings/user",
-                        },
-                        {
-                            href: "/dashboard/settings/online-user",
-                            label: t("OnlineUser"),
-                            icon: UserCheck,
-                            active: location.pathname === "/dashboard/settings/online-user",
-                        },
-                        {
-                            href: "/dashboard/settings/waf",
-                            label: t("WAF"),
-                            icon: Shield,
-                            active: location.pathname === "/dashboard/settings/waf",
-                        },
-                        {
-                            href: "/dashboard/settings/api-tokens",
-                            label: t("ApiTokens"),
-                            icon: Key,
-                            active: location.pathname === "/dashboard/settings/api-tokens",
-                        },
-                    ],
-                },
-            ]
+                  {
+                      title: t("Settings"),
+                      items: [
+                          {
+                              href: "/dashboard/settings",
+                              label: t("Settings"),
+                              icon: Settings,
+                              active: location.pathname === "/dashboard/settings",
+                          },
+                          {
+                              href: "/dashboard/settings/user",
+                              label: t("User"),
+                              icon: Users,
+                              active: location.pathname === "/dashboard/settings/user",
+                          },
+                          {
+                              href: "/dashboard/settings/online-user",
+                              label: t("OnlineUser"),
+                              icon: UserCheck,
+                              active: location.pathname === "/dashboard/settings/online-user",
+                          },
+                          {
+                              href: "/dashboard/settings/waf",
+                              label: t("WAF"),
+                              icon: Shield,
+                              active: location.pathname === "/dashboard/settings/waf",
+                          },
+                          {
+                              href: "/dashboard/settings/api-tokens",
+                              label: t("ApiTokens"),
+                              icon: Key,
+                              active: location.pathname === "/dashboard/settings/api-tokens",
+                          },
+                      ],
+                  },
+              ]
             : [
-                {
-                    title: t("Settings"),
-                    items: [
-                        {
-                            href: "/dashboard/settings/api-tokens",
-                            label: t("ApiTokens"),
-                            icon: Key,
-                            active: location.pathname === "/dashboard/settings/api-tokens",
-                        },
-                    ],
-                },
-            ]),
+                  {
+                      title: t("Settings"),
+                      items: [
+                          {
+                              href: "/dashboard/settings/api-tokens",
+                              label: t("ApiTokens"),
+                              icon: Key,
+                              active: location.pathname === "/dashboard/settings/api-tokens",
+                          },
+                      ],
+                  },
+              ]),
         {
             title: t("Profile"),
             items: [
@@ -151,7 +158,11 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
         >
             {/* Sidebar Logo / Header */}
             <div className="flex items-center gap-3 px-6 h-16 border-b border-border shrink-0">
-                <img className="h-8 w-8 transition-transform hover:rotate-12 duration-300" src="/dashboard/logo.svg" alt="logo" />
+                <img
+                    className="h-8 w-8 transition-transform hover:rotate-12 duration-300"
+                    src="/dashboard/logo.svg"
+                    alt="logo"
+                />
                 <span className="font-bold text-base tracking-wider bg-gradient-to-r from-primary to-blue-500 bg-clip-text text-transparent">
                     {t("nezha")}
                 </span>

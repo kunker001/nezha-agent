@@ -31,6 +31,7 @@ import WAFPage from "./routes/waf"
 import ApiTokensPage from "./routes/api-tokens"
 import AIPage from "./routes/ai"
 import ConnectivityLogPage from "./routes/connectivity-log"
+import DeployPage from "./routes/deploy"
 
 const router = createBrowserRouter([
     {
@@ -111,6 +112,14 @@ const router = createBrowserRouter([
             {
                 path: "/dashboard/terminal/ai",
                 element: <AIPage />,
+            },
+            {
+                path: "/dashboard/deploy",
+                element: (
+                    <ServerProvider withServer>
+                        <DeployPage />
+                    </ServerProvider>
+                ),
             },
             {
                 path: "/dashboard/terminal/:id",
