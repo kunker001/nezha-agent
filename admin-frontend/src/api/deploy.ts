@@ -1,17 +1,43 @@
-import { DeployRelease, DeployReleaseMetadata, DeployScript } from "@/types/deploy"
+import {
+    DeployRelease,
+    DeployReleaseMetadata,
+    DeployScript,
+    DeployTargetScriptInput,
+    DeployTemplate,
+} from "@/types/deploy"
 
 import { FetcherMethod, fetcher, formDataFetcher } from "./api"
 
-export const createDeployScript = (data: Pick<DeployScript, "name" | "content" | "description">) =>
-    fetcher<number>(FetcherMethod.POST, "/api/v1/deploy/scripts", data)
+export const createDeployScript = (
+    data: Pick<DeployScript, "name" | "content" | "description" | "server_id">,
+) => fetcher<number>(FetcherMethod.POST, "/api/v1/deploy/scripts", data)
 
 export const updateDeployScript = (
     id: number,
-    data: Pick<DeployScript, "name" | "content" | "description">,
+    data: Pick<DeployScript, "name" | "content" | "description" | "server_id">,
 ) => fetcher<void>(FetcherMethod.PATCH, `/api/v1/deploy/scripts/${id}`, data)
 
 export const deleteDeployScripts = (ids: number[]) =>
     fetcher<void>(FetcherMethod.POST, "/api/v1/batch-delete/deploy/scripts", ids)
+
+export interface DeployTemplatePayload {
+    name: string
+    description?: string
+    target_path: string
+    targets: DeployTargetScriptInput[]
+}
+
+export const createDeployTemplate = (data: DeployTemplatePayload) =>
+    fetcher<number>(FetcherMethod.POST, "/api/v1/deploy/templates", data)
+
+export const updateDeployTemplate = (id: number, data: DeployTemplatePayload) =>
+    fetcher<void>(FetcherMethod.PATCH, `/api/v1/deploy/templates/${id}`, data)
+
+export const copyDeployTemplate = (id: number) =>
+    fetcher<number>(FetcherMethod.POST, `/api/v1/deploy/templates/${id}/copy`)
+
+export const deleteDeployTemplates = (ids: number[]) =>
+    fetcher<void>(FetcherMethod.POST, "/api/v1/batch-delete/deploy/templates", ids)
 
 export const createDeployRelease = (
     metadata: DeployReleaseMetadata,
@@ -33,4 +59,4 @@ export const copyDeployRelease = (id: number) =>
 export const deleteDeployReleases = (ids: number[]) =>
     fetcher<void>(FetcherMethod.POST, "/api/v1/batch-delete/deploy/releases", ids)
 
-export type { DeployRelease }
+export type { DeployRelease, DeployTemplate }

@@ -13,6 +13,33 @@ export interface DeployScript {
     name: string
     content: string
     description?: string
+    server_id?: number
+    server_name?: string
+    created_at: string
+    updated_at: string
+}
+
+export interface DeployTargetScriptInput {
+    server_id: number
+    script_source: DeployScriptSource
+    script_id?: number
+    script_name?: string
+    script_content?: string
+}
+
+export interface DeployTemplateTarget extends DeployTargetScriptInput {
+    id: number
+    template_id: number
+    server_name: string
+}
+
+export interface DeployTemplate {
+    id: number
+    user_id: number
+    name: string
+    description?: string
+    target_path: string
+    targets: DeployTemplateTarget[]
     created_at: string
     updated_at: string
 }
@@ -35,6 +62,12 @@ export interface DeployReleaseTarget {
     started_at?: string
     finished_at?: string
     error?: string
+    template_target_id?: number
+    script_source?: DeployScriptSource
+    script_id?: number
+    script_name?: string
+    script_content?: string
+    change_kind?: "unchanged" | "script_replaced" | "server_added"
 }
 
 export interface DeployRelease {
@@ -55,6 +88,9 @@ export interface DeployRelease {
     started_at?: string
     finished_at?: string
     error?: string
+    template_id?: number
+    template_name?: string
+    removed_server_ids?: number[]
     targets?: DeployReleaseTarget[]
     created_at: string
 }
@@ -70,4 +106,6 @@ export interface DeployReleaseMetadata {
     script_name?: string
     script_content?: string
     timeout_seconds: number
+    template_id?: number
+    targets?: DeployTargetScriptInput[]
 }

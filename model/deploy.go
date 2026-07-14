@@ -43,6 +43,8 @@ type DeployScript struct {
 	Name        string `json:"name" gorm:"size:100;not null"`
 	Content     string `json:"content" gorm:"type:text;not null"`
 	Description string `json:"description,omitempty" gorm:"size:500"`
+	ServerID    uint64 `json:"server_id,omitempty" gorm:"index"`
+	ServerName  string `json:"server_name,omitempty" gorm:"size:255"`
 }
 
 type DeployTemplate struct {
@@ -149,6 +151,7 @@ type DeployScriptForm struct {
 	Name        string `json:"name" binding:"required,max=100"`
 	Content     string `json:"content" binding:"required"`
 	Description string `json:"description" binding:"max=500"`
+	ServerID    uint64 `json:"server_id"`
 }
 
 type DeployReleaseForm struct {

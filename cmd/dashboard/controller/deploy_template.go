@@ -30,7 +30,13 @@ func listDeployTemplates(c *gin.Context) ([]*model.DeployTemplate, error) {
 	if err := singleton.DB.Preload("Targets").Order("updated_at DESC, id DESC").Find(&templates).Error; err != nil {
 		return nil, newGormError("%v", err)
 	}
-	return templates, nil
+	visible := templates[:0]
+	for _, template := range templates {
+		if deployTemplateTargetsAllowed(c, template.Targets) {
+			visible = append(visible, template)
+		}
+	}
+	return visible, nil
 }
 
 func getDeployTemplate(c *gin.Context) (*model.DeployTemplate, error) {
@@ -39,10 +45,15 @@ func getDeployTemplate(c *gin.Context) (*model.DeployTemplate, error) {
 		return nil, err
 	}
 	var template model.DeployTemplate
-	if err := singleton.DB.Preload("Targets", func(db *gorm.DB) *gorm.DB { return db.Order("server_name ASC") }).First(&template, id).Error; err != nil {
+	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
+		return tx.Preload("Targets", func(db *gorm.DB) *gorm.DB { return db.Order("server_name ASC") }).First(&template, id).Error
+	}); err != nil {
 		return nil, newGormError("%v", err)
 	}
 	if !template.HasPermission(c) {
+		return nil, singleton.Localizer.ErrorT("permission denied")
+	}
+	if !deployTemplateTargetsAllowed(c, template.Targets) {
 		return nil, singleton.Localizer.ErrorT("permission denied")
 	}
 	return &template, nil
@@ -81,10 +92,15 @@ func updateDeployTemplate(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	template.Name, template.Description, template.TargetPath = strings.TrimSpace(form.Name), strings.TrimSpace(form.Description), path.Clean(form.TargetPath)
 	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Save(&template).Error; err != nil {
-			return err
+		result := tx.Model(&model.DeployTemplate{}).Where("id = ?", template.ID).Updates(map[string]any{
+			"name": strings.TrimSpace(form.Name), "description": strings.TrimSpace(form.Description), "target_path": path.Clean(form.TargetPath),
+		})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("deployment template was deleted while it was being updated")
 		}
 		if err := tx.Unscoped().Delete(&model.DeployTemplateTarget{}, "template_id = ?", template.ID).Error; err != nil {
 			return err
@@ -101,16 +117,27 @@ func copyDeployTemplate(c *gin.Context) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
+	forms := make([]model.DeployTargetScriptForm, 0, len(source.Targets))
+	for _, item := range source.Targets {
+		forms = append(forms, model.DeployTargetScriptForm{ServerID: item.ServerID, ScriptSource: item.ScriptSource, ScriptID: item.ScriptID, ScriptName: item.ScriptName, ScriptContent: item.ScriptContent})
+	}
+	resolved, err := resolveDeployTargetForms(c, forms)
+	if err != nil {
+		return 0, err
+	}
 	copyRow := model.DeployTemplate{Common: model.Common{UserID: getUid(c)}, Name: source.Name + " Copy", Description: source.Description, TargetPath: source.TargetPath}
 	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&copyRow).Error; err != nil {
 			return err
 		}
-		targets := make([]model.DeployTemplateTarget, 0, len(source.Targets))
-		for _, item := range source.Targets {
-			targets = append(targets, model.DeployTemplateTarget{Common: model.Common{UserID: getUid(c)}, TemplateID: copyRow.ID, ServerID: item.ServerID, ServerName: item.ServerName, ScriptSource: item.ScriptSource, ScriptID: item.ScriptID, ScriptName: item.ScriptName, ScriptContent: item.ScriptContent})
+		var count int64
+		if err := tx.Model(&model.DeployTemplate{}).Where("id = ? AND updated_at = ?", source.ID, source.UpdatedAt).Count(&count).Error; err != nil {
+			return err
 		}
-		return tx.Create(&targets).Error
+		if count != 1 {
+			return errors.New("deployment template changed while it was being copied")
+		}
+		return tx.Create(buildDeployTemplateTargets(copyRow.ID, getUid(c), resolved)).Error
 	}); err != nil {
 		return 0, newGormError("%v", err)
 	}
@@ -126,7 +153,7 @@ func batchDeleteDeployTemplates(c *gin.Context) (any, error) {
 		return nil, nil
 	}
 	var templates []model.DeployTemplate
-	if err := singleton.DB.Find(&templates, ids).Error; err != nil {
+	if err := singleton.DB.Preload("Targets").Find(&templates, ids).Error; err != nil {
 		return nil, newGormError("%v", err)
 	}
 	if len(templates) != len(ids) {
@@ -136,16 +163,41 @@ func batchDeleteDeployTemplates(c *gin.Context) (any, error) {
 		if !templates[i].HasPermission(c) {
 			return nil, singleton.Localizer.ErrorT("permission denied")
 		}
+		if !deployTemplateTargetsAllowed(c, templates[i].Targets) {
+			return nil, singleton.Localizer.ErrorT("permission denied")
+		}
 	}
 	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Unscoped().Delete(&model.DeployTemplateTarget{}, "template_id IN ?", ids).Error; err != nil {
 			return err
 		}
-		return tx.Unscoped().Delete(&model.DeployTemplate{}, "id IN ?", ids).Error
+		for i := range templates {
+			result := tx.Unscoped().Where("id = ? AND updated_at = ?", templates[i].ID, templates[i].UpdatedAt).Delete(&model.DeployTemplate{})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return errors.New("a selected deployment template changed; delete aborted")
+			}
+		}
+		return nil
 	}); err != nil {
 		return nil, newGormError("%v", err)
 	}
 	return nil, nil
+}
+
+func deployTemplateTargetsAllowed(c *gin.Context, targets []model.DeployTemplateTarget) bool {
+	token := APITokenFromContext(c)
+	if token == nil {
+		return true
+	}
+	for _, target := range targets {
+		if !token.CanAccessServer(target.ServerID) {
+			return false
+		}
+	}
+	return true
 }
 
 func bindAndResolveDeployTemplate(c *gin.Context) (*model.DeployTemplateForm, []resolvedDeployTarget, error) {
@@ -207,6 +259,9 @@ func resolveDeployTargetForms(c *gin.Context, forms []model.DeployTargetScriptFo
 			}
 			if !script.HasPermission(c) {
 				return nil, singleton.Localizer.ErrorT("permission denied")
+			}
+			if script.ServerID != 0 && script.ServerID != form.ServerID {
+				return nil, errors.New("selected script is dedicated to another server")
 			}
 			if len(script.Content) > 1<<20 {
 				return nil, errors.New("selected script exceeds 1 MiB limit")

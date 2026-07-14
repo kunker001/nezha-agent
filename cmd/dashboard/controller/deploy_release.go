@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/goccy/go-json"
@@ -68,8 +69,9 @@ func createDeployRelease(c *gin.Context) (uint64, error) {
 	}
 	var err error
 	var resolvedTargets []resolvedDeployTarget
+	var templateUpdatedAt *time.Time
 	if len(form.Targets) > 0 {
-		resolvedTargets, err = resolveTemplateReleaseTargets(c, &release, &form)
+		resolvedTargets, templateUpdatedAt, err = resolveTemplateReleaseTargets(c, &release, &form)
 		if err != nil {
 			return 0, err
 		}
@@ -112,6 +114,15 @@ func createDeployRelease(c *gin.Context) (uint64, error) {
 	err = singleton.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&release).Error; err != nil {
 			return err
+		}
+		if templateUpdatedAt != nil {
+			var count int64
+			if err := tx.Model(&model.DeployTemplate{}).Where("id = ? AND updated_at = ?", release.TemplateID, *templateUpdatedAt).Count(&count).Error; err != nil {
+				return err
+			}
+			if count != 1 {
+				return errors.New("deployment template changed while the release was being created")
+			}
 		}
 		targets := make([]model.DeployReleaseTarget, 0, len(resolvedTargets))
 		for _, item := range resolvedTargets {
@@ -164,20 +175,22 @@ func validateDeployReleaseForm(form *model.DeployReleaseForm) error {
 	return nil
 }
 
-func resolveTemplateReleaseTargets(c *gin.Context, release *model.DeployRelease, form *model.DeployReleaseForm) ([]resolvedDeployTarget, error) {
+func resolveTemplateReleaseTargets(c *gin.Context, release *model.DeployRelease, form *model.DeployReleaseForm) ([]resolvedDeployTarget, *time.Time, error) {
 	if form.TemplateID == 0 {
-		return nil, errors.New("deployment template is required")
+		return nil, nil, errors.New("deployment template is required")
 	}
 	var template model.DeployTemplate
-	if err := singleton.DB.Preload("Targets").First(&template, form.TemplateID).Error; err != nil {
-		return nil, errors.New("deployment template does not exist")
+	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
+		return tx.Preload("Targets").First(&template, form.TemplateID).Error
+	}); err != nil {
+		return nil, nil, errors.New("deployment template does not exist")
 	}
 	if !template.HasPermission(c) {
-		return nil, singleton.Localizer.ErrorT("permission denied")
+		return nil, nil, singleton.Localizer.ErrorT("permission denied")
 	}
 	resolved, err := resolveDeployTargetForms(c, form.Targets)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	baseline := make(map[uint64]model.DeployTemplateTarget, len(template.Targets))
 	for _, target := range template.Targets {
@@ -205,7 +218,8 @@ func resolveTemplateReleaseTargets(c *gin.Context, release *model.DeployRelease,
 			release.RemovedServerIDs = append(release.RemovedServerIDs, serverID)
 		}
 	}
-	return resolved, nil
+	updatedAt := template.UpdatedAt
+	return resolved, &updatedAt, nil
 }
 
 func resolveDeployServers(c *gin.Context, ids []uint64) ([]*model.Server, error) {
@@ -250,6 +264,11 @@ func snapshotDeployScript(c *gin.Context, release *model.DeployRelease, form *mo
 	}
 	if !script.HasPermission(c) {
 		return singleton.Localizer.ErrorT("permission denied")
+	}
+	if script.ServerID != 0 {
+		if len(form.ServerIDs) != 1 || form.ServerIDs[0] != script.ServerID {
+			return errors.New("selected script is dedicated to another server")
+		}
 	}
 	if len(script.Content) > 1<<20 {
 		return errors.New("selected script exceeds 1 MiB limit")

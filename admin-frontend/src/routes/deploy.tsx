@@ -8,6 +8,8 @@ import {
     runDeployRelease,
     updateDeployScript,
 } from "@/api/deploy"
+import { DeployReleaseDialog } from "@/components/deploy-release-dialog"
+import { DeployTemplatesPanel } from "@/components/deploy-templates-panel"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -23,7 +25,13 @@ import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useMainStore } from "@/hooks/useMainStore"
-import { DeployRelease, DeployReleaseMetadata, DeployScript, ModelServer } from "@/types"
+import {
+    DeployRelease,
+    DeployReleaseMetadata,
+    DeployScript,
+    DeployTemplate,
+    ModelServer,
+} from "@/types"
 import { Copy, Eye, FileUp, Play, Plus, Trash2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -97,7 +105,7 @@ function isLinuxPlatform(platform: string) {
     return value.length > 0 && linuxMarkers.some((marker) => value.includes(marker))
 }
 
-function ReleaseDialog({
+export function ReleaseDialog({
     open,
     onOpenChange,
     scripts,
@@ -425,10 +433,12 @@ function ReleaseDetail({
     id,
     open,
     onOpenChange,
+    servers,
 }: {
     id?: number
     open: boolean
     onOpenChange: (v: boolean) => void
+    servers: ModelServer[]
 }) {
     const { data } = useSWR<DeployRelease>(
         open && id ? `/api/v1/deploy/releases/${id}` : null,
@@ -455,41 +465,105 @@ function ReleaseDetail({
                             {data.error}
                         </p>
                     )}
-                    {data?.targets?.map((target) => (
-                        <Card key={target.id}>
-                            <CardHeader className="py-3">
-                                <CardTitle className="flex items-center justify-between text-base">
-                                    <span>{target.server_name}</span>
-                                    <span className="flex gap-2">
+                    {data?.targets?.map((target) => {
+                        const effectiveScriptSource = target.script_source || data.script_source
+                        const effectiveScriptName = target.script_name || data.script_name
+                        const effectiveScriptContent = target.script_content || data.script_content
+                        return (
+                            <Card key={target.id}>
+                                <CardHeader className="py-3">
+                                    <CardTitle className="flex items-center justify-between text-base">
+                                        <span>{target.server_name}</span>
+                                        <span className="flex gap-2">
+                                            <Badge variant="outline">
+                                                {Date.now() -
+                                                    new Date(
+                                                        servers.find(
+                                                            (server) =>
+                                                                server.id === target.server_id,
+                                                        )?.last_active || 0,
+                                                    ).getTime() <
+                                                90_000
+                                                    ? "在线"
+                                                    : "离线"}
+                                            </Badge>
+                                            <Badge variant="outline">
+                                                {phaseText[target.phase] || target.phase}
+                                            </Badge>
+                                            <Badge>
+                                                {statusText[target.status] || target.status}
+                                            </Badge>
+                                        </span>
+                                    </CardTitle>
+                                </CardHeader>
+                                <CardContent className="space-y-2 text-sm">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <Badge variant="outline">
-                                            {phaseText[target.phase] || target.phase}
+                                            {effectiveScriptSource === "inline"
+                                                ? "临时脚本"
+                                                : "脚本库"}
                                         </Badge>
-                                        <Badge>{statusText[target.status] || target.status}</Badge>
-                                    </span>
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="space-y-2 text-sm">
-                                {target.bytes_transferred > 0 && (
-                                    <p>
-                                        已传输 {(target.bytes_transferred / 1024 / 1024).toFixed(2)}{" "}
-                                        MiB · SHA-256 {target.artifact_sha256}
-                                    </p>
-                                )}
-                                {target.duration_ms ? (
-                                    <p>脚本耗时 {target.duration_ms} ms</p>
-                                ) : null}
-                                {target.error && <p className="text-destructive">{target.error}</p>}
-                                {(target.stdout || target.stderr) && (
-                                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-muted p-3 text-xs">
-                                        {target.stdout}
-                                        {target.stderr && `\n[stderr]\n${target.stderr}`}
-                                        {(target.stdout_truncated || target.stderr_truncated) &&
-                                            "\n…输出已截断"}
-                                    </pre>
-                                )}
-                            </CardContent>
-                        </Card>
-                    ))}
+                                        <b>{effectiveScriptName}</b>
+                                        {target.change_kind &&
+                                            target.change_kind !== "unchanged" && (
+                                                <Badge variant="outline">
+                                                    {target.change_kind === "server_added"
+                                                        ? "本次新增服务器"
+                                                        : "脚本已替换"}
+                                                </Badge>
+                                            )}
+                                    </div>
+                                    {effectiveScriptContent && (
+                                        <details>
+                                            <summary className="cursor-pointer text-muted-foreground">
+                                                查看本次执行脚本快照
+                                            </summary>
+                                            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted p-3 text-xs">
+                                                {effectiveScriptContent}
+                                            </pre>
+                                        </details>
+                                    )}
+                                    {target.bytes_transferred > 0 && (
+                                        <p>
+                                            已传输{" "}
+                                            {(target.bytes_transferred / 1024 / 1024).toFixed(2)}{" "}
+                                            MiB · SHA-256 {target.artifact_sha256}
+                                        </p>
+                                    )}
+                                    {target.duration_ms ? (
+                                        <p>脚本耗时 {target.duration_ms} ms</p>
+                                    ) : null}
+                                    {target.exit_code !== undefined &&
+                                        target.exit_code !== null && (
+                                            <p>退出码 {target.exit_code}</p>
+                                        )}
+                                    {target.error && (
+                                        <p className="text-destructive">{target.error}</p>
+                                    )}
+                                    {(target.stdout || target.stderr) && (
+                                        <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-muted p-3 text-xs">
+                                            {target.stdout}
+                                            {target.stderr && `\n[stderr]\n${target.stderr}`}
+                                            {(target.stdout_truncated || target.stderr_truncated) &&
+                                                "\n…输出已截断"}
+                                        </pre>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        )
+                    })}
+                    {!!data?.removed_server_ids?.length && (
+                        <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
+                            本次从模板移除的服务器：
+                            {data.removed_server_ids
+                                .map(
+                                    (id) =>
+                                        servers.find((server) => server.id === id)?.name ||
+                                        `#${id}`,
+                                )
+                                .join("、")}
+                        </div>
+                    )}
                 </div>
             </DialogContent>
         </Dialog>
@@ -500,25 +574,29 @@ function ScriptDialog({
     open,
     onOpenChange,
     script,
+    servers,
     onSaved,
 }: {
     open: boolean
     onOpenChange: (v: boolean) => void
     script?: DeployScript
+    servers: ModelServer[]
     onSaved: () => void
 }) {
     const [name, setName] = useState("")
     const [description, setDescription] = useState("")
     const [content, setContent] = useState("")
+    const [serverID, setServerID] = useState(0)
     useEffect(() => {
         setName(script?.name || "")
         setDescription(script?.description || "")
         setContent(script?.content || "")
+        setServerID(script?.server_id || 0)
     }, [script, open])
     const save = async () => {
         try {
             if (!name.trim() || !content.trim()) return toast.error("名称和脚本不能为空")
-            const data = { name, description, content }
+            const data = { name, description, content, server_id: serverID || undefined }
             script ? await updateDeployScript(script.id, data) : await createDeployScript(data)
             toast.success("脚本已保存")
             onOpenChange(false)
@@ -544,6 +622,21 @@ function ScriptDialog({
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
                         />
+                    </div>
+                    <div>
+                        <Label>脚本适用范围</Label>
+                        <select
+                            className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                            value={serverID}
+                            onChange={(event) => setServerID(Number(event.target.value))}
+                        >
+                            <option value={0}>通用脚本（所有服务器可用）</option>
+                            {servers.map((server) => (
+                                <option key={server.id} value={server.id}>
+                                    {server.name}（服务器专用）
+                                </option>
+                            ))}
+                        </select>
                     </div>
                     <div>
                         <Label>Shell 内容</Label>
@@ -576,6 +669,10 @@ export default function DeployPage() {
     )
     const { data: scripts = [], mutate: mutateScripts } = useSWR<DeployScript[]>(
         "/api/v1/deploy/scripts",
+        swrFetcher,
+    )
+    const { data: templates = [], mutate: mutateTemplates } = useSWR<DeployTemplate[]>(
+        "/api/v1/deploy/templates",
         swrFetcher,
     )
     const [releaseOpen, setReleaseOpen] = useState(false)
@@ -619,11 +716,20 @@ export default function DeployPage() {
                     <Badge variant="outline">失败 {summary.failed}</Badge>
                 </div>
             </div>
-            <Tabs defaultValue="releases">
+            <Tabs defaultValue="templates">
                 <TabsList>
+                    <TabsTrigger value="templates">发布模板</TabsTrigger>
                     <TabsTrigger value="releases">发布记录</TabsTrigger>
                     <TabsTrigger value="scripts">脚本库</TabsTrigger>
                 </TabsList>
+                <TabsContent value="templates">
+                    <DeployTemplatesPanel
+                        templates={templates}
+                        servers={servers}
+                        scripts={scripts}
+                        onChanged={() => mutateTemplates()}
+                    />
+                </TabsContent>
                 <TabsContent value="releases">
                     <Card>
                         <CardHeader className="flex flex-row items-center justify-between">
@@ -678,7 +784,9 @@ export default function DeployPage() {
                                                     </div>
                                                 </td>
                                                 <td>{release.server_ids.length} 台</td>
-                                                <td>{release.script_name}</td>
+                                                <td>
+                                                    {release.template_name || release.script_name}
+                                                </td>
                                                 <td>
                                                     <Badge
                                                         variant={
@@ -798,6 +906,17 @@ export default function DeployPage() {
                                                 <p className="text-sm text-muted-foreground">
                                                     {script.description || "无备注"}
                                                 </p>
+                                                <Badge variant="outline" className="mt-2">
+                                                    {script.server_id
+                                                        ? (script.server_name ||
+                                                              servers.find(
+                                                                  (server) =>
+                                                                      server.id ===
+                                                                      script.server_id,
+                                                              )?.name ||
+                                                              "#" + script.server_id) + " 专用"
+                                                        : "通用脚本"}
+                                                </Badge>
                                             </div>
                                             <div className="flex">
                                                 <Button
@@ -846,22 +965,25 @@ export default function DeployPage() {
                     </Card>
                 </TabsContent>
             </Tabs>
-            <ReleaseDialog
+            <DeployReleaseDialog
                 open={releaseOpen}
                 onOpenChange={setReleaseOpen}
                 scripts={scripts}
                 servers={servers}
+                templates={templates}
                 onCreated={() => mutateReleases()}
             />
             <ReleaseDetail
                 id={detailID}
                 open={!!detailID}
+                servers={servers}
                 onOpenChange={(v) => !v && setDetailID(undefined)}
             />
             <ScriptDialog
                 open={scriptOpen}
                 onOpenChange={setScriptOpen}
                 script={editingScript}
+                servers={servers}
                 onSaved={() => mutateScripts()}
             />
         </div>
