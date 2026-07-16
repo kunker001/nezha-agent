@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/table"
 import { IconButton } from "@/components/xui/icon-button"
 import { useServer } from "@/hooks/useServer"
+import { isServerOnline, sortServersOnlineFirst } from "@/lib/server-status"
 import { joinIP } from "@/lib/utils"
 import { ModelServerTaskResponse, ModelServer as Server } from "@/types"
 import { ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table"
@@ -40,6 +41,7 @@ export default function ServerPage() {
     const { data, mutate, error, isLoading } = useSWR<Server[]>("/api/v1/server", swrFetcher, {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
+        refreshInterval: 30_000,
     })
     const { serverGroups } = useServer()
 
@@ -86,6 +88,29 @@ export default function ServerPage() {
             cell: ({ row }) => {
                 const s = row.original
                 return <div className="max-w-24 whitespace-normal break-words">{s.name}</div>
+            },
+        },
+        {
+            id: "status",
+            header: t("Status"),
+            accessorFn: (row) => isServerOnline(row),
+            cell: ({ row }) => {
+                const online = isServerOnline(row.original)
+                return (
+                    <span
+                        className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium ${
+                            online ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"
+                        }`}
+                    >
+                        <span
+                            className={`h-2 w-2 rounded-full ${
+                                online ? "bg-emerald-500" : "bg-zinc-400 dark:bg-zinc-600"
+                            }`}
+                            aria-hidden="true"
+                        />
+                        {online ? t("EventOnline") : t("Offline")}
+                    </span>
+                )
             },
         },
         {
@@ -217,7 +242,7 @@ export default function ServerPage() {
     ]
 
     const dataCache = useMemo(() => {
-        return data ?? []
+        return sortServersOnlineFirst(data ?? [])
     }, [data])
 
     const table = useReactTable({
@@ -251,9 +276,21 @@ export default function ServerPage() {
                                 return
                             }
 
-                            let resp: ModelServerTaskResponse = {}
                             try {
-                                resp = await forceUpdateServer(id)
+                                const resp: ModelServerTaskResponse = await forceUpdateServer(id)
+                                toast(t("Done"), {
+                                    description:
+                                        t("Results.ForceUpdate") +
+                                        (resp.success?.length
+                                            ? t(`Success`) + ` [${resp.success.join(",")}]`
+                                            : "") +
+                                        (resp.failure?.length
+                                            ? t(`Failure`) + ` [${resp.failure.join(",")}]`
+                                            : "") +
+                                        (resp.offline?.length
+                                            ? t(`Offline`) + ` [${resp.offline.join(",")}]`
+                                            : ""),
+                                })
                             } catch (e) {
                                 console.error(e)
                                 toast(t("Error"), {
@@ -261,19 +298,6 @@ export default function ServerPage() {
                                 })
                                 return
                             }
-                            toast(t("Done"), {
-                                description:
-                                    t("Results.ForceUpdate") +
-                                    (resp.success?.length
-                                        ? t(`Success`) + ` [${resp.success.join(",")}]`
-                                        : "") +
-                                    (resp.failure?.length
-                                        ? t(`Failure`) + ` [${resp.failure.join(",")}]`
-                                        : "") +
-                                    (resp.offline?.length
-                                        ? t(`Offline`) + ` [${resp.offline.join(",")}]`
-                                        : ""),
-                            })
                         }}
                     />
                     <BatchMoveServerIcon serverIds={selectedRows.map((r) => r.original.id)} />
