@@ -1,4 +1,5 @@
 // NOTE: Do not modify the import order unless absolutely necessary.
+import { lazy, Suspense } from "react"
 import { createRoot } from "react-dom/client"
 import { RouterProvider, createBrowserRouter } from "react-router-dom"
 
@@ -13,25 +14,28 @@ import Root from "./routes/root"
 import ErrorPage from "./error-page"
 
 import ProtectedRoute from "./routes/protect"
-import CronPage from "./routes/cron"
-import LoginPage from "./routes/login"
 import ServerPage from "./routes/server"
-import ServicePage from "./routes/service"
-import { TerminalPage } from "./components/terminal"
-import PortForwardPage from "./routes/port_forward"
-import NotificationGroupPage from "./routes/notification-group"
-import ServerGroupPage from "./routes/server-group"
-import AlertRulePage from "./routes/alert-rule"
-import NotificationPage from "./routes/notification"
-import OnlineUserPage from "./routes/online-user"
-import ProfilePage from "./routes/profile"
-import SettingsPage from "./routes/settings"
-import UserPage from "./routes/user"
-import WAFPage from "./routes/waf"
-import ApiTokensPage from "./routes/api-tokens"
-import AIPage from "./routes/ai"
-import ConnectivityLogPage from "./routes/connectivity-log"
-import DeployPage from "./routes/deploy"
+
+const AlertRulePage = lazy(() => import("./routes/alert-rule"))
+const AIPage = lazy(() => import("./routes/ai"))
+const ApiTokensPage = lazy(() => import("./routes/api-tokens"))
+const ConnectivityLogPage = lazy(() => import("./routes/connectivity-log"))
+const CronPage = lazy(() => import("./routes/cron"))
+const DeployPage = lazy(() => import("./routes/deploy"))
+const LoginPage = lazy(() => import("./routes/login"))
+const NotificationGroupPage = lazy(() => import("./routes/notification-group"))
+const NotificationPage = lazy(() => import("./routes/notification"))
+const OnlineUserPage = lazy(() => import("./routes/online-user"))
+const PortForwardPage = lazy(() => import("./routes/port_forward"))
+const ProfilePage = lazy(() => import("./routes/profile"))
+const ServerGroupPage = lazy(() => import("./routes/server-group"))
+const ServicePage = lazy(() => import("./routes/service"))
+const SettingsPage = lazy(() => import("./routes/settings"))
+const TerminalPage = lazy(() =>
+    import("./components/terminal").then((module) => ({ default: module.TerminalPage })),
+)
+const UserPage = lazy(() => import("./routes/user"))
+const WAFPage = lazy(() => import("./routes/waf"))
 
 const router = createBrowserRouter([
     {
@@ -173,4 +177,8 @@ const router = createBrowserRouter([
     },
 ])
 
-createRoot(document.getElementById("root")!).render(<RouterProvider router={router} />)
+createRoot(document.getElementById("root")!).render(
+    <Suspense fallback={<div className="h-screen w-screen bg-background" />}>
+        <RouterProvider router={router} />
+    </Suspense>,
+)

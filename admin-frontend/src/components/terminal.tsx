@@ -15,7 +15,6 @@ import { AttachAddon } from "@xterm/addon-attach"
 import { FitAddon } from "@xterm/addon-fit"
 import { Terminal } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
-import { Bot, Terminal as TerminalIcon } from "lucide-react"
 import {
     JSX,
     forwardRef,
@@ -39,7 +38,6 @@ interface XtermProps {
     onConnectionState?: (state: TerminalConnectionState) => void
     externalWrites?: TerminalExternalWrite[]
 }
-
 export type TerminalConnectionState = "connecting" | "connected" | "disconnected" | "error"
 export type TerminalExternalWrite = { id: string; text: string }
 
@@ -322,59 +320,5 @@ export const TerminalPage = () => {
                 </AlertDialogContent>
             </AlertDialog>
         </div>
-    )
-}
-
-export const TerminalButton = ({ id, menuItem = false }: { id: number; menuItem?: boolean }) => {
-    const { t } = useTranslation()
-    const handleOpenNewTab = () => {
-        window.open(`/dashboard/terminal/${id}`, "_blank")
-    }
-
-    if (menuItem) {
-        return (
-            <button
-                type="button"
-                onClick={handleOpenNewTab}
-                className="flex w-full items-center text-sm px-2 py-2 hover:bg-accent hover:text-accent-foreground"
-            >
-                <TerminalIcon className="h-4 w-4 mr-2" />
-                <span>{t("Terminal")}</span>
-            </button>
-        )
-    }
-
-    return <IconButton variant="outline" icon="terminal" onClick={handleOpenNewTab} />
-}
-
-export const AIOpsTerminalButton = ({
-    id,
-    menuItem = false,
-}: {
-    id: number
-    menuItem?: boolean
-}) => {
-    const { t } = useTranslation()
-    const handleOpenNewTab = () => {
-        window.open(`/dashboard/terminal/ai?server_id=${id}`, "_blank")
-    }
-
-    if (menuItem) {
-        return (
-            <button
-                type="button"
-                onClick={handleOpenNewTab}
-                className="flex w-full items-center text-sm px-2 py-2 hover:bg-accent hover:text-accent-foreground"
-            >
-                <Bot className="h-4 w-4 mr-2" />
-                <span>{t("AIOps")}</span>
-            </button>
-        )
-    }
-
-    return (
-        <Button variant="outline" size="icon" onClick={handleOpenNewTab}>
-            <Bot className="h-4 w-4" />
-        </Button>
     )
 }

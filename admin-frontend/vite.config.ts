@@ -115,9 +115,10 @@ export default defineConfig({
                         return `lib-${pkg.replace(/@/g, "").replace(/\//g, "-")}`
                     }
 
-                    // 8. 其他第三方库：按顶级包名分组，但限制数量（避免太多小 chunk）
-                    // 如果你项目依赖很多，可考虑合并为 "vendor-others"
-                    return "vendor"
+                    // 8. Keep feature-only dependencies with their lazy route.
+                    // Feature-only dependencies should follow their lazy route.
+                    // A catch-all vendor chunk made every page preload terminal and AI code.
+                    return
                 },
             },
         },

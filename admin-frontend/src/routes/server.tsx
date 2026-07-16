@@ -9,7 +9,7 @@ import { NoteMenu } from "@/components/note-menu"
 import { ServerCard } from "@/components/server"
 import { ServerConfigCard } from "@/components/server-config"
 import { ServerConfigCardBatch } from "@/components/server-config-batch"
-import { AIOpsTerminalButton, TerminalButton } from "@/components/terminal"
+import { AIOpsTerminalButton, TerminalButton } from "@/components/terminal-buttons"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
     DropdownMenu,

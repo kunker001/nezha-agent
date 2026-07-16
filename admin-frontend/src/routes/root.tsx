@@ -36,10 +36,6 @@ export default function Root() {
         throw error
     }
 
-    if (!settingData) {
-        return null
-    }
-
     const isLoginPage = location.pathname === "/dashboard/login"
     const isAIWorkspace = location.pathname === "/dashboard/terminal/ai"
     const isTerminalPage = location.pathname.startsWith("/dashboard/terminal/")
