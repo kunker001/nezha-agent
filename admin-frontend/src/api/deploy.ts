@@ -24,6 +24,10 @@ export interface DeployTemplatePayload {
     name: string
     description?: string
     target_path: string
+    common_script_source?: DeployTemplate["common_script_source"]
+    common_script_id?: number
+    common_script_name?: string
+    common_script_content?: string
     targets: DeployTargetScriptInput[]
 }
 

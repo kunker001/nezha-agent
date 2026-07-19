@@ -85,7 +85,7 @@ func createDeployRelease(c *gin.Context) (uint64, error) {
 			return 0, err
 		}
 		for _, server := range servers {
-			resolvedTargets = append(resolvedTargets, resolvedDeployTarget{Server: server, ScriptSource: release.ScriptSource, ScriptID: release.ScriptID, ScriptName: release.ScriptName, ScriptContent: release.ScriptContent, ChangeKind: model.DeployChangeUnchanged})
+			resolvedTargets = append(resolvedTargets, resolvedDeployTarget{Server: server, ScriptSource: release.ScriptSource, ScriptID: release.ScriptID, ScriptName: release.ScriptName, ScriptContent: release.ScriptContent, ScriptMode: model.DeployScriptModeReplace, ChangeKind: model.DeployChangeUnchanged})
 		}
 	}
 	var uploadDir string
@@ -130,7 +130,7 @@ func createDeployRelease(c *gin.Context) (uint64, error) {
 				Common: model.Common{UserID: release.UserID}, ReleaseID: release.ID, ServerID: item.Server.ID,
 				ServerName: item.Server.Name, Status: model.DeployTargetPending, Phase: model.DeployPhaseWaiting,
 				TemplateTargetID: item.TemplateTargetID, ScriptSource: item.ScriptSource, ScriptID: item.ScriptID,
-				ScriptName: item.ScriptName, ScriptContent: item.ScriptContent, ChangeKind: item.ChangeKind,
+				ScriptName: item.ScriptName, ScriptContent: item.ScriptContent, ScriptMode: item.ScriptMode, ChangeKind: item.ChangeKind,
 			})
 		}
 		return tx.Create(&targets).Error
@@ -188,7 +188,7 @@ func resolveTemplateReleaseTargets(c *gin.Context, release *model.DeployRelease,
 	if !template.HasPermission(c) {
 		return nil, nil, singleton.Localizer.ErrorT("permission denied")
 	}
-	resolved, err := resolveDeployTargetForms(c, form.Targets)
+	resolved, err := resolveDeployTargetForms(c, form.Targets, template.CommonScriptContent != "")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -197,6 +197,8 @@ func resolveTemplateReleaseTargets(c *gin.Context, release *model.DeployRelease,
 		baseline[target.ServerID] = target
 	}
 	release.TemplateID, release.TemplateName = template.ID, template.Name
+	release.ScriptSource, release.ScriptID = template.CommonScriptSource, template.CommonScriptID
+	release.ScriptName, release.ScriptContent = template.CommonScriptName, template.CommonScriptContent
 	release.ServerIDs = make([]uint64, 0, len(resolved))
 	finalServers := make(map[uint64]struct{}, len(resolved))
 	for i := range resolved {
@@ -206,7 +208,7 @@ func resolveTemplateReleaseTargets(c *gin.Context, release *model.DeployRelease,
 		if original, exists := baseline[serverID]; exists {
 			resolved[i].TemplateTargetID = original.ID
 			resolved[i].ChangeKind = model.DeployChangeUnchanged
-			if original.ScriptSource != resolved[i].ScriptSource || original.ScriptID != resolved[i].ScriptID || (original.ScriptSource == model.DeployScriptInline && (original.ScriptName != resolved[i].ScriptName || original.ScriptContent != resolved[i].ScriptContent)) {
+			if original.ScriptMode != resolved[i].ScriptMode || original.ScriptSource != resolved[i].ScriptSource || original.ScriptID != resolved[i].ScriptID || (original.ScriptSource == model.DeployScriptInline && (original.ScriptName != resolved[i].ScriptName || original.ScriptContent != resolved[i].ScriptContent)) {
 				resolved[i].ChangeKind = model.DeployChangeScriptReplaced
 			}
 		} else {
@@ -363,7 +365,7 @@ func copyDeployRelease(c *gin.Context) (uint64, error) {
 		}
 		targets := make([]model.DeployReleaseTarget, 0, len(source.Targets))
 		for _, old := range source.Targets {
-			targets = append(targets, model.DeployReleaseTarget{Common: model.Common{UserID: getUid(c)}, ReleaseID: copyRow.ID, ServerID: old.ServerID, ServerName: old.ServerName, Status: model.DeployTargetPending, Phase: model.DeployPhaseWaiting, TemplateTargetID: old.TemplateTargetID, ScriptSource: old.ScriptSource, ScriptID: old.ScriptID, ScriptName: old.ScriptName, ScriptContent: old.ScriptContent, ChangeKind: old.ChangeKind})
+			targets = append(targets, model.DeployReleaseTarget{Common: model.Common{UserID: getUid(c)}, ReleaseID: copyRow.ID, ServerID: old.ServerID, ServerName: old.ServerName, Status: model.DeployTargetPending, Phase: model.DeployPhaseWaiting, TemplateTargetID: old.TemplateTargetID, ScriptSource: old.ScriptSource, ScriptID: old.ScriptID, ScriptName: old.ScriptName, ScriptContent: old.ScriptContent, ScriptMode: old.ScriptMode, ChangeKind: old.ChangeKind})
 		}
 		return tx.Create(&targets).Error
 	})

@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { DeployScript, DeployTargetScriptInput, ModelServer } from "@/types"
+import { DeployScript, DeployScriptMode, DeployTargetScriptInput, ModelServer } from "@/types"
 import { Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 
@@ -12,6 +12,7 @@ interface Props {
     scripts: DeployScript[]
     value: DeployTargetScriptInput[]
     onChange: (value: DeployTargetScriptInput[]) => void
+    hasCommonScript?: boolean
 }
 
 const linuxMarkers = [
@@ -44,6 +45,13 @@ const linuxMarkers = [
     "openeuler",
 ]
 
+const modeLabels: Record<DeployScriptMode, string> = {
+    common: "仅执行公共流程",
+    prepend: "先执行差异，再执行公共流程",
+    append: "先执行公共流程，再执行差异",
+    replace: "完全使用服务器专属流程",
+}
+
 function isCompatible(server: ModelServer) {
     const platform = (server.host?.platform || "").toLowerCase()
     const version = (server.host?.version || "").replace(/^v/, "").split(".").map(Number)
@@ -51,7 +59,13 @@ function isCompatible(server: ModelServer) {
     return linuxMarkers.some((marker) => platform.includes(marker)) && versionOK
 }
 
-export function DeployTargetMapping({ servers, scripts, value, onChange }: Props) {
+export function DeployTargetMapping({
+    servers,
+    scripts,
+    value,
+    onChange,
+    hasCommonScript = false,
+}: Props) {
     const [search, setSearch] = useState("")
     const selected = useMemo(() => new Set(value.map((item) => item.server_id)), [value])
     const scriptsForServer = (serverID: number) =>
@@ -63,9 +77,10 @@ export function DeployTargetMapping({ servers, scripts, value, onChange }: Props
             ...value,
             {
                 server_id: serverID,
+                script_mode: hasCommonScript ? "common" : "replace",
                 script_source: availableScripts.length ? "library" : "inline",
                 script_id: availableScripts[0]?.id,
-                script_name: availableScripts.length ? undefined : "临时脚本",
+                script_name: availableScripts.length ? undefined : "服务器差异脚本",
             },
         ])
     }
@@ -75,7 +90,12 @@ export function DeployTargetMapping({ servers, scripts, value, onChange }: Props
     return (
         <div className="space-y-4">
             <div className="space-y-2">
-                <Label>添加服务器</Label>
+                <div>
+                    <h3 className="text-sm font-semibold">服务器差异</h3>
+                    <p className="text-xs text-muted-foreground">
+                        默认仅执行公共流程；只为历史环境不同的服务器补充前置、后置或替代脚本。
+                    </p>
+                </div>
                 <Input
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
@@ -101,8 +121,8 @@ export function DeployTargetMapping({ servers, scripts, value, onChange }: Props
                                     {selected.has(server.id)
                                         ? " · 已添加"
                                         : !isCompatible(server)
-                                          ? " · 不支持"
-                                          : ""}
+                                            ? " · 不支持"
+                                            : ""}
                                 </span>
                             </button>
                         ))}
@@ -112,17 +132,21 @@ export function DeployTargetMapping({ servers, scripts, value, onChange }: Props
                 {value.map((item) => {
                     const server = servers.find((candidate) => candidate.id === item.server_id)
                     const availableScripts = scriptsForServer(item.server_id)
+                    const mode = item.script_mode || "replace"
+                    const needsServerScript = mode !== "common"
                     return (
                         <div key={item.server_id} className="space-y-3 rounded-md border p-4">
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                    <b>{server?.name || `#${item.server_id}`}</b>
-                                    <Badge variant="outline">服务器专用脚本</Badge>
+                            <div className="flex items-center justify-between gap-3">
+                                <div className="flex min-w-0 items-center gap-2">
+                                    <b className="truncate">
+                                        {server?.name || `#${item.server_id}`}
+                                    </b>
+                                    <Badge variant="outline">{modeLabels[mode]}</Badge>
                                 </div>
                                 <Button
-                                    type="button"
-                                    size="icon"
                                     variant="ghost"
+                                    size="icon"
+                                    aria-label="移除服务器"
                                     onClick={() =>
                                         onChange(
                                             value.filter(
@@ -135,88 +159,115 @@ export function DeployTargetMapping({ servers, scripts, value, onChange }: Props
                                     <Trash2 className="h-4 w-4" />
                                 </Button>
                             </div>
-                            <div className="grid gap-3 md:grid-cols-2">
-                                <div>
-                                    <Label>脚本方式</Label>
-                                    <select
-                                        className="mt-1 h-10 w-full rounded-md border bg-background px-3"
-                                        value={item.script_source}
-                                        onChange={(event) =>
-                                            update(item.server_id, {
-                                                script_source: event.target.value as
-                                                    | "library"
-                                                    | "inline",
-                                                script_id:
-                                                    event.target.value === "library"
-                                                        ? availableScripts[0]?.id
-                                                        : undefined,
-                                                script_name:
-                                                    event.target.value === "inline"
-                                                        ? "临时脚本"
-                                                        : undefined,
-                                                script_content: "",
-                                            })
-                                        }
-                                    >
-                                        <option value="library">脚本库</option>
-                                        <option value="inline">临时脚本</option>
-                                    </select>
-                                </div>
-                                {item.script_source === "library" ? (
-                                    <div>
-                                        <Label>指定脚本</Label>
-                                        <select
-                                            className="mt-1 h-10 w-full rounded-md border bg-background px-3"
-                                            value={item.script_id || ""}
-                                            onChange={(event) =>
-                                                update(item.server_id, {
-                                                    script_id: Number(event.target.value),
-                                                })
-                                            }
-                                        >
-                                            <option value="">请选择</option>
-                                            {availableScripts.map((script) => (
-                                                <option key={script.id} value={script.id}>
-                                                    {script.name}
-                                                    {script.server_id ? "（服务器专用）" : ""}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                ) : (
-                                    <div>
-                                        <Label>脚本名称</Label>
-                                        <Input
-                                            value={item.script_name || ""}
-                                            onChange={(event) =>
-                                                update(item.server_id, {
-                                                    script_name: event.target.value,
-                                                })
-                                            }
-                                        />
-                                    </div>
-                                )}
+                            <div>
+                                <Label>执行策略</Label>
+                                <select
+                                    className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                                    value={mode}
+                                    onChange={(event) =>
+                                        update(item.server_id, {
+                                            script_mode: event.target.value as DeployScriptMode,
+                                        })
+                                    }
+                                >
+                                    {hasCommonScript && (
+                                        <>
+                                            <option value="common">仅执行公共流程</option>
+                                            <option value="prepend">差异脚本前置</option>
+                                            <option value="append">差异脚本后置</option>
+                                        </>
+                                    )}
+                                    <option value="replace">完全替换公共流程</option>
+                                </select>
                             </div>
-                            {item.script_source === "inline" && (
-                                <div>
-                                    <Label>Shell 脚本</Label>
-                                    <Textarea
-                                        className="min-h-32 font-mono"
-                                        value={item.script_content || ""}
-                                        onChange={(event) =>
-                                            update(item.server_id, {
-                                                script_content: event.target.value,
-                                            })
-                                        }
-                                    />
-                                </div>
+                            {needsServerScript && (
+                                <>
+                                    <div className="grid gap-3 md:grid-cols-2">
+                                        <div>
+                                            <Label>差异脚本来源</Label>
+                                            <select
+                                                className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                                                value={item.script_source}
+                                                onChange={(event) =>
+                                                    update(item.server_id, {
+                                                        script_source: event.target.value as
+                                                            | "library"
+                                                            | "inline",
+                                                        script_id:
+                                                            event.target.value === "library"
+                                                                ? availableScripts[0]?.id
+                                                                : undefined,
+                                                        script_name:
+                                                            event.target.value === "inline"
+                                                                ? "服务器差异脚本"
+                                                                : undefined,
+                                                        script_content: "",
+                                                    })
+                                                }
+                                            >
+                                                <option value="library">脚本库</option>
+                                                <option value="inline">直接编写</option>
+                                            </select>
+                                        </div>
+                                        {item.script_source === "library" ? (
+                                            <div>
+                                                <Label>指定脚本</Label>
+                                                <select
+                                                    className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                                                    value={item.script_id || ""}
+                                                    onChange={(event) =>
+                                                        update(item.server_id, {
+                                                            script_id: Number(event.target.value),
+                                                        })
+                                                    }
+                                                >
+                                                    <option value="">请选择</option>
+                                                    {availableScripts.map((script) => (
+                                                        <option key={script.id} value={script.id}>
+                                                            {script.name}
+                                                            {script.server_id
+                                                                ? "（服务器专用）"
+                                                                : ""}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        ) : (
+                                            <div>
+                                                <Label>脚本名称</Label>
+                                                <Input
+                                                    value={item.script_name || ""}
+                                                    onChange={(event) =>
+                                                        update(item.server_id, {
+                                                            script_name: event.target.value,
+                                                        })
+                                                    }
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                    {item.script_source === "inline" && (
+                                        <div>
+                                            <Label>Shell 差异脚本</Label>
+                                            <Textarea
+                                                className="min-h-32 font-mono"
+                                                value={item.script_content || ""}
+                                                onChange={(event) =>
+                                                    update(item.server_id, {
+                                                        script_content: event.target.value,
+                                                    })
+                                                }
+                                            />
+                                        </div>
+                                    )}
+                                </>
                             )}
                         </div>
                     )
                 })}
                 {value.length === 0 && (
                     <p className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
-                        请至少添加一台服务器并指定脚本
+                        请至少添加一台服务器
                     </p>
                 )}
             </div>

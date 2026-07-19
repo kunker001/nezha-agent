@@ -2,11 +2,17 @@ import { copyDeployTemplate, deleteDeployTemplates } from "@/api/deploy"
 import { DeployTemplateDialog } from "@/components/deploy-template-dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { DeployScript, DeployTemplate, ModelServer } from "@/types"
+import { DeployScript, DeployScriptMode, DeployTemplate, ModelServer } from "@/types"
 import { Copy, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 
+const scriptModeText: Record<DeployScriptMode, string> = {
+    common: "仅公共流程",
+    prepend: "差异前置",
+    append: "差异后置",
+    replace: "完全替换",
+}
 interface Props {
     templates: DeployTemplate[]
     servers: ModelServer[]
@@ -100,7 +106,11 @@ export function DeployTemplatesPanel({ templates, servers, scripts, onChanged }:
                                             key={target.id}
                                             className="rounded bg-muted px-2 py-1 text-xs"
                                         >
-                                            {target.server_name} → {target.script_name}
+                                            {target.server_name} →{" "}
+                                            {scriptModeText[target.script_mode || "replace"]}
+                                            {target.script_mode !== "common" && target.script_name
+                                                ? ` · ${target.script_name}`
+                                                : ""}
                                         </span>
                                     ))}
                                 </div>

@@ -25,10 +25,12 @@ import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useMainStore } from "@/hooks/useMainStore"
+import { isServerOnline } from "@/lib/server-status"
 import {
     DeployRelease,
     DeployReleaseMetadata,
     DeployScript,
+    DeployScriptMode,
     DeployTemplate,
     ModelServer,
 } from "@/types"
@@ -53,6 +55,23 @@ const phaseText: Record<string, string> = {
     extracting: "解压",
     executing: "执行脚本",
     finished: "完成",
+}
+const scriptModeText: Record<DeployScriptMode, string> = {
+    common: "仅公共流程",
+    prepend: "差异前置",
+    append: "差异后置",
+    replace: "完全替换",
+}
+
+function composeDeployScriptSnapshot(
+    commonScript: string,
+    serverScript: string,
+    mode: DeployScriptMode,
+) {
+    if (mode === "common") return commonScript
+    if (mode === "prepend") return [serverScript, commonScript].filter(Boolean).join("\n\n")
+    if (mode === "append") return [commonScript, serverScript].filter(Boolean).join("\n\n")
+    return serverScript
 }
 
 function compareAgentVersion(left: string, right: string) {
@@ -136,10 +155,12 @@ export function ReleaseDialog({
     const [uploadProgress, setUploadProgress] = useState(0)
     const [serverSearch, setServerSearch] = useState("")
 
+    /* eslint-disable react-hooks/set-state-in-effect -- reset the legacy wizard when it closes. */
     useEffect(() => {
         if (!open) setStep(1)
         if (!open) setUploadProgress(0)
     }, [open])
+    /* eslint-enable react-hooks/set-state-in-effect */
 
     const validateStep = () => {
         if (
@@ -283,9 +304,8 @@ export function ReleaseDialog({
                                                 server.host?.version || "",
                                                 "2.1.0",
                                             ) >= 0
-                                        const active =
-                                            Date.now() - new Date(server.last_active).getTime() <
-                                            90_000
+                                        const active = isServerOnline(server)
+
                                         return (
                                             <label
                                                 key={server.id}
@@ -301,8 +321,8 @@ export function ReleaseDialog({
                                                                 e.target.checked
                                                                     ? [...old, server.id]
                                                                     : old.filter(
-                                                                          (id) => id !== server.id,
-                                                                      ),
+                                                                        (id) => id !== server.id,
+                                                                    ),
                                                             )
                                                         }
                                                     />
@@ -466,9 +486,18 @@ function ReleaseDetail({
                         </p>
                     )}
                     {data?.targets?.map((target) => {
+                        const scriptMode =
+                            target.script_mode || (target.script_content ? "replace" : "common")
                         const effectiveScriptSource = target.script_source || data.script_source
-                        const effectiveScriptName = target.script_name || data.script_name
-                        const effectiveScriptContent = target.script_content || data.script_content
+                        const effectiveScriptName =
+                            scriptMode === "common"
+                                ? data.script_name
+                                : target.script_name || data.script_name
+                        const effectiveScriptContent = composeDeployScriptSnapshot(
+                            data.script_content || "",
+                            target.script_content || "",
+                            scriptMode,
+                        )
                         return (
                             <Card key={target.id}>
                                 <CardHeader className="py-3">
@@ -476,14 +505,11 @@ function ReleaseDetail({
                                         <span>{target.server_name}</span>
                                         <span className="flex gap-2">
                                             <Badge variant="outline">
-                                                {Date.now() -
-                                                    new Date(
-                                                        servers.find(
-                                                            (server) =>
-                                                                server.id === target.server_id,
-                                                        )?.last_active || 0,
-                                                    ).getTime() <
-                                                90_000
+                                                {isServerOnline(
+                                                    servers.find(
+                                                        (server) => server.id === target.server_id,
+                                                    ) || { last_active: "" },
+                                                )
                                                     ? "在线"
                                                     : "离线"}
                                             </Badge>
@@ -499,24 +525,29 @@ function ReleaseDetail({
                                 <CardContent className="space-y-2 text-sm">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <Badge variant="outline">
-                                            {effectiveScriptSource === "inline"
-                                                ? "临时脚本"
-                                                : "脚本库"}
+                                            {scriptModeText[scriptMode]}
                                         </Badge>
+                                        {scriptMode !== "common" && (
+                                            <Badge variant="outline">
+                                                {effectiveScriptSource === "inline"
+                                                    ? "临时脚本"
+                                                    : "脚本库"}
+                                            </Badge>
+                                        )}
                                         <b>{effectiveScriptName}</b>
                                         {target.change_kind &&
                                             target.change_kind !== "unchanged" && (
-                                                <Badge variant="outline">
-                                                    {target.change_kind === "server_added"
-                                                        ? "本次新增服务器"
-                                                        : "脚本已替换"}
-                                                </Badge>
-                                            )}
+                                            <Badge variant="outline">
+                                                {target.change_kind === "server_added"
+                                                    ? "本次新增服务器"
+                                                    : "脚本已替换"}
+                                            </Badge>
+                                        )}
                                     </div>
                                     {effectiveScriptContent && (
                                         <details>
                                             <summary className="cursor-pointer text-muted-foreground">
-                                                查看本次执行脚本快照
+                                                查看实际组合后的执行脚本
                                             </summary>
                                             <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted p-3 text-xs">
                                                 {effectiveScriptContent}
@@ -533,10 +564,9 @@ function ReleaseDetail({
                                     {target.duration_ms ? (
                                         <p>脚本耗时 {target.duration_ms} ms</p>
                                     ) : null}
-                                    {target.exit_code !== undefined &&
-                                        target.exit_code !== null && (
-                                            <p>退出码 {target.exit_code}</p>
-                                        )}
+                                    {target.exit_code !== undefined && target.exit_code !== null ? (
+                                        <p>退出码 {target.exit_code}</p>
+                                    ) : null}
                                     {target.error && (
                                         <p className="text-destructive">{target.error}</p>
                                     )}
@@ -587,17 +617,23 @@ function ScriptDialog({
     const [description, setDescription] = useState("")
     const [content, setContent] = useState("")
     const [serverID, setServerID] = useState(0)
+    /* eslint-disable react-hooks/set-state-in-effect -- hydrate the script dialog from the selected row. */
     useEffect(() => {
         setName(script?.name || "")
         setDescription(script?.description || "")
         setContent(script?.content || "")
         setServerID(script?.server_id || 0)
     }, [script, open])
+    /* eslint-enable react-hooks/set-state-in-effect */
     const save = async () => {
         try {
             if (!name.trim() || !content.trim()) return toast.error("名称和脚本不能为空")
             const data = { name, description, content, server_id: serverID || undefined }
-            script ? await updateDeployScript(script.id, data) : await createDeployScript(data)
+            if (script) {
+                await updateDeployScript(script.id, data)
+            } else {
+                await createDeployScript(data)
+            }
             toast.success("脚本已保存")
             onOpenChange(false)
             onSaved()

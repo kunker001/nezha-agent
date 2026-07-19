@@ -23,6 +23,14 @@ type resolvedDeployTarget struct {
 	ScriptContent    string
 	TemplateTargetID uint64
 	ChangeKind       string
+	ScriptMode       string
+}
+
+type resolvedDeployScript struct {
+	Source  string
+	ID      uint64
+	Name    string
+	Content string
 }
 
 func listDeployTemplates(c *gin.Context) ([]*model.DeployTemplate, error) {
@@ -60,11 +68,11 @@ func getDeployTemplate(c *gin.Context) (*model.DeployTemplate, error) {
 }
 
 func createDeployTemplate(c *gin.Context) (uint64, error) {
-	form, targets, err := bindAndResolveDeployTemplate(c)
+	form, commonScript, targets, err := bindAndResolveDeployTemplate(c)
 	if err != nil {
 		return 0, err
 	}
-	template := model.DeployTemplate{Common: model.Common{UserID: getUid(c)}, Name: strings.TrimSpace(form.Name), Description: strings.TrimSpace(form.Description), TargetPath: path.Clean(form.TargetPath)}
+	template := model.DeployTemplate{Common: model.Common{UserID: getUid(c)}, Name: strings.TrimSpace(form.Name), Description: strings.TrimSpace(form.Description), TargetPath: path.Clean(form.TargetPath), CommonScriptSource: commonScript.Source, CommonScriptID: commonScript.ID, CommonScriptName: commonScript.Name, CommonScriptContent: commonScript.Content}
 	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&template).Error; err != nil {
 			return err
@@ -88,13 +96,16 @@ func updateDeployTemplate(c *gin.Context) (any, error) {
 	if !template.HasPermission(c) {
 		return nil, singleton.Localizer.ErrorT("permission denied")
 	}
-	form, targets, err := bindAndResolveDeployTemplate(c)
+	form, commonScript, targets, err := bindAndResolveDeployTemplate(c)
 	if err != nil {
 		return nil, err
 	}
 	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&model.DeployTemplate{}).Where("id = ?", template.ID).Updates(map[string]any{
-			"name": strings.TrimSpace(form.Name), "description": strings.TrimSpace(form.Description), "target_path": path.Clean(form.TargetPath),
+			"name": strings.TrimSpace(form.Name), "description": strings.TrimSpace(form.Description),
+			"target_path": path.Clean(form.TargetPath), "common_script_source": commonScript.Source,
+			"common_script_id": commonScript.ID, "common_script_name": commonScript.Name,
+			"common_script_content": commonScript.Content,
 		})
 		if result.Error != nil {
 			return result.Error
@@ -119,13 +130,13 @@ func copyDeployTemplate(c *gin.Context) (uint64, error) {
 	}
 	forms := make([]model.DeployTargetScriptForm, 0, len(source.Targets))
 	for _, item := range source.Targets {
-		forms = append(forms, model.DeployTargetScriptForm{ServerID: item.ServerID, ScriptSource: item.ScriptSource, ScriptID: item.ScriptID, ScriptName: item.ScriptName, ScriptContent: item.ScriptContent})
+		forms = append(forms, model.DeployTargetScriptForm{ServerID: item.ServerID, ScriptSource: item.ScriptSource, ScriptID: item.ScriptID, ScriptName: item.ScriptName, ScriptContent: item.ScriptContent, ScriptMode: item.ScriptMode})
 	}
-	resolved, err := resolveDeployTargetForms(c, forms)
+	resolved, err := resolveDeployTargetForms(c, forms, source.CommonScriptContent != "")
 	if err != nil {
 		return 0, err
 	}
-	copyRow := model.DeployTemplate{Common: model.Common{UserID: getUid(c)}, Name: source.Name + " Copy", Description: source.Description, TargetPath: source.TargetPath}
+	copyRow := model.DeployTemplate{Common: model.Common{UserID: getUid(c)}, Name: source.Name + " Copy", Description: source.Description, TargetPath: source.TargetPath, CommonScriptSource: source.CommonScriptSource, CommonScriptID: source.CommonScriptID, CommonScriptName: source.CommonScriptName, CommonScriptContent: source.CommonScriptContent}
 	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&copyRow).Error; err != nil {
 			return err
@@ -200,20 +211,56 @@ func deployTemplateTargetsAllowed(c *gin.Context, targets []model.DeployTemplate
 	return true
 }
 
-func bindAndResolveDeployTemplate(c *gin.Context) (*model.DeployTemplateForm, []resolvedDeployTarget, error) {
+func bindAndResolveDeployTemplate(c *gin.Context) (*model.DeployTemplateForm, *resolvedDeployScript, []resolvedDeployTarget, error) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<20)
 	var form model.DeployTemplateForm
 	if err := c.ShouldBindJSON(&form); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if strings.TrimSpace(form.Name) == "" || len(form.Name) > 100 || len(form.Description) > 500 {
-		return nil, nil, errors.New("template name is required and must not exceed 100 characters")
+		return nil, nil, nil, errors.New("template name is required and must not exceed 100 characters")
 	}
 	if err := validateLinuxTargetPath(form.TargetPath); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	targets, err := resolveDeployTargetForms(c, form.Targets)
-	return &form, targets, err
+	commonScript, err := resolveDeployCommonScript(c, form.CommonScriptSource, form.CommonScriptID, form.CommonScriptName, form.CommonScriptContent)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	targets, err := resolveDeployTargetForms(c, form.Targets, commonScript.Content != "")
+	return &form, commonScript, targets, err
+}
+
+func resolveDeployCommonScript(c *gin.Context, source string, scriptID uint64, name, content string) (*resolvedDeployScript, error) {
+	if source == "" && strings.TrimSpace(content) == "" && scriptID == 0 {
+		return &resolvedDeployScript{}, nil
+	}
+	result := &resolvedDeployScript{Source: source}
+	switch source {
+	case model.DeployScriptLibrary:
+		var script model.DeployScript
+		if scriptID == 0 || singleton.DB.First(&script, scriptID).Error != nil {
+			return nil, errors.New("selected common script does not exist")
+		}
+		if !script.HasPermission(c) {
+			return nil, singleton.Localizer.ErrorT("permission denied")
+		}
+		if script.ServerID != 0 {
+			return nil, errors.New("common script cannot be dedicated to one server")
+		}
+		result.ID, result.Name, result.Content = script.ID, script.Name, script.Content
+	case model.DeployScriptInline:
+		result.Name, result.Content = strings.TrimSpace(name), content
+		if result.Name == "" || strings.TrimSpace(result.Content) == "" {
+			return nil, errors.New("inline common script name and content are required")
+		}
+	default:
+		return nil, errors.New("invalid common script source")
+	}
+	if len(result.Name) > 100 || len(result.Content) > 1<<20 {
+		return nil, errors.New("common script name or content exceeds limit")
+	}
+	return result, nil
 }
 
 func validateLinuxTargetPath(value string) error {
@@ -224,7 +271,7 @@ func validateLinuxTargetPath(value string) error {
 	return nil
 }
 
-func resolveDeployTargetForms(c *gin.Context, forms []model.DeployTargetScriptForm) ([]resolvedDeployTarget, error) {
+func resolveDeployTargetForms(c *gin.Context, forms []model.DeployTargetScriptForm, hasCommonScript bool) ([]resolvedDeployTarget, error) {
 	if len(forms) == 0 || len(forms) > maxDeployTargets {
 		return nil, errors.New("template must contain between 1 and 100 servers")
 	}
@@ -250,7 +297,21 @@ func resolveDeployTargetForms(c *gin.Context, forms []model.DeployTargetScriptFo
 	}
 	resolved := make([]resolvedDeployTarget, 0, len(forms))
 	for _, form := range forms {
-		item := resolvedDeployTarget{Server: serverMap[form.ServerID], ScriptSource: form.ScriptSource}
+		mode := form.ScriptMode
+		if mode == "" {
+			mode = model.DeployScriptModeReplace
+		}
+		if mode != model.DeployScriptModeCommon && mode != model.DeployScriptModePrepend && mode != model.DeployScriptModeAppend && mode != model.DeployScriptModeReplace {
+			return nil, errors.New("invalid server script mode")
+		}
+		if !hasCommonScript && mode != model.DeployScriptModeReplace {
+			return nil, errors.New("server script mode requires a common script")
+		}
+		item := resolvedDeployTarget{Server: serverMap[form.ServerID], ScriptSource: form.ScriptSource, ScriptMode: mode}
+		if mode == model.DeployScriptModeCommon {
+			resolved = append(resolved, item)
+			continue
+		}
 		switch form.ScriptSource {
 		case model.DeployScriptLibrary:
 			var script model.DeployScript
@@ -286,7 +347,7 @@ func resolveDeployTargetForms(c *gin.Context, forms []model.DeployTargetScriptFo
 func buildDeployTemplateTargets(templateID, userID uint64, targets []resolvedDeployTarget) []model.DeployTemplateTarget {
 	rows := make([]model.DeployTemplateTarget, 0, len(targets))
 	for _, item := range targets {
-		rows = append(rows, model.DeployTemplateTarget{Common: model.Common{UserID: userID}, TemplateID: templateID, ServerID: item.Server.ID, ServerName: item.Server.Name, ScriptSource: item.ScriptSource, ScriptID: item.ScriptID, ScriptName: item.ScriptName, ScriptContent: item.ScriptContent})
+		rows = append(rows, model.DeployTemplateTarget{Common: model.Common{UserID: userID}, TemplateID: templateID, ServerID: item.Server.ID, ServerName: item.Server.Name, ScriptSource: item.ScriptSource, ScriptID: item.ScriptID, ScriptName: item.ScriptName, ScriptContent: item.ScriptContent, ScriptMode: item.ScriptMode})
 	}
 	return rows
 }

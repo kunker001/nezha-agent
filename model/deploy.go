@@ -14,6 +14,11 @@ const (
 	DeployScriptLibrary = "library"
 	DeployScriptInline  = "inline"
 
+	DeployScriptModeCommon  = "common"
+	DeployScriptModePrepend = "prepend"
+	DeployScriptModeAppend  = "append"
+	DeployScriptModeReplace = "replace"
+
 	DeployStatusPending         = "pending"
 	DeployStatusRunning         = "running"
 	DeployStatusSucceeded       = "succeeded"
@@ -49,10 +54,14 @@ type DeployScript struct {
 
 type DeployTemplate struct {
 	Common
-	Name        string                 `json:"name" gorm:"size:100;not null"`
-	Description string                 `json:"description,omitempty" gorm:"size:500"`
-	TargetPath  string                 `json:"target_path" gorm:"type:text;not null"`
-	Targets     []DeployTemplateTarget `json:"targets,omitempty" gorm:"foreignKey:TemplateID"`
+	Name                string                 `json:"name" gorm:"size:100;not null"`
+	Description         string                 `json:"description,omitempty" gorm:"size:500"`
+	TargetPath          string                 `json:"target_path" gorm:"type:text;not null"`
+	CommonScriptSource  string                 `json:"common_script_source,omitempty" gorm:"size:20"`
+	CommonScriptID      uint64                 `json:"common_script_id,omitempty"`
+	CommonScriptName    string                 `json:"common_script_name,omitempty" gorm:"size:100"`
+	CommonScriptContent string                 `json:"common_script_content,omitempty" gorm:"type:text"`
+	Targets             []DeployTemplateTarget `json:"targets,omitempty" gorm:"foreignKey:TemplateID"`
 }
 
 type DeployTemplateTarget struct {
@@ -64,6 +73,7 @@ type DeployTemplateTarget struct {
 	ScriptID      uint64 `json:"script_id,omitempty"`
 	ScriptName    string `json:"script_name" gorm:"size:100;not null"`
 	ScriptContent string `json:"script_content,omitempty" gorm:"type:text"`
+	ScriptMode    string `json:"script_mode,omitempty" gorm:"size:20;not null;default:replace"`
 }
 
 type DeployRelease struct {
@@ -145,6 +155,7 @@ type DeployReleaseTarget struct {
 	ScriptName       string     `json:"script_name,omitempty" gorm:"size:100"`
 	ScriptContent    string     `json:"script_content,omitempty" gorm:"type:text"`
 	ChangeKind       string     `json:"change_kind,omitempty" gorm:"size:24"`
+	ScriptMode       string     `json:"script_mode,omitempty" gorm:"size:20;not null;default:replace"`
 }
 
 type DeployScriptForm struct {
@@ -175,11 +186,16 @@ type DeployTargetScriptForm struct {
 	ScriptID      uint64 `json:"script_id"`
 	ScriptName    string `json:"script_name"`
 	ScriptContent string `json:"script_content"`
+	ScriptMode    string `json:"script_mode"`
 }
 
 type DeployTemplateForm struct {
-	Name        string                   `json:"name"`
-	Description string                   `json:"description"`
-	TargetPath  string                   `json:"target_path"`
-	Targets     []DeployTargetScriptForm `json:"targets"`
+	Name                string                   `json:"name"`
+	Description         string                   `json:"description"`
+	TargetPath          string                   `json:"target_path"`
+	Targets             []DeployTargetScriptForm `json:"targets"`
+	CommonScriptSource  string                   `json:"common_script_source"`
+	CommonScriptID      uint64                   `json:"common_script_id"`
+	CommonScriptName    string                   `json:"common_script_name"`
+	CommonScriptContent string                   `json:"common_script_content"`
 }

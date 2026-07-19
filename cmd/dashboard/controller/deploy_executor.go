@@ -172,9 +172,10 @@ func executeDeployTarget(ctx context.Context, release *model.DeployRelease, targ
 	if !artifact.IsDir {
 		cwd = path.Dir(release.TargetPath)
 	}
-	scriptContent := target.ScriptContent
-	if scriptContent == "" {
-		scriptContent = release.ScriptContent
+	scriptContent, err := composeDeployScript(release.ScriptContent, target.ScriptContent, target.ScriptMode)
+	if err != nil {
+		finishDeployTargetFailure(&target, err)
+		return
 	}
 	result, err := agent.Exec(ctx, target.ServerID, model.ExecRequest{
 		Cmd: "/bin/sh", Args: []string{"-s"}, Cwd: cwd, Stdin: scriptContent,
@@ -184,6 +185,8 @@ func executeDeployTarget(ctx context.Context, release *model.DeployRelease, targ
 			"NEZHA_TEMPLATE_ID": fmt.Sprint(release.TemplateID), "NEZHA_TEMPLATE_NAME": release.TemplateName,
 			"NEZHA_SERVER_ID": fmt.Sprint(target.ServerID), "NEZHA_SERVER_NAME": target.ServerName,
 			"NEZHA_SOURCE_NAME": release.SourceName, "NEZHA_TARGET_PATH": release.TargetPath,
+			"NEZHA_COMMON_SCRIPT_NAME": release.ScriptName, "NEZHA_SERVER_SCRIPT_NAME": target.ScriptName,
+			"NEZHA_SERVER_SCRIPT_MODE": target.ScriptMode,
 		},
 	})
 	if err != nil {
@@ -210,6 +213,42 @@ func executeDeployTarget(ctx context.Context, release *model.DeployRelease, targ
 	}
 	finished := time.Now()
 	_ = singleton.DB.Model(&target).Updates(map[string]any{"status": model.DeployTargetSucceeded, "phase": model.DeployPhaseFinished, "finished_at": &finished, "error": ""}).Error
+}
+
+func composeDeployScript(commonScript, serverScript, mode string) (string, error) {
+	commonEmpty := strings.TrimSpace(commonScript) == ""
+	serverEmpty := strings.TrimSpace(serverScript) == ""
+	if mode == "" {
+		if !serverEmpty {
+			mode = model.DeployScriptModeReplace
+		} else {
+			mode = model.DeployScriptModeCommon
+		}
+	}
+	switch mode {
+	case model.DeployScriptModeCommon:
+		if commonEmpty {
+			return "", errors.New("common deployment script is empty")
+		}
+		return commonScript, nil
+	case model.DeployScriptModePrepend:
+		if commonEmpty || serverEmpty {
+			return "", errors.New("prepend mode requires both common and server scripts")
+		}
+		return serverScript + "\n\n" + commonScript, nil
+	case model.DeployScriptModeAppend:
+		if commonEmpty || serverEmpty {
+			return "", errors.New("append mode requires both common and server scripts")
+		}
+		return commonScript + "\n\n" + serverScript, nil
+	case model.DeployScriptModeReplace:
+		if serverEmpty {
+			return "", errors.New("replacement deployment script is empty")
+		}
+		return serverScript, nil
+	default:
+		return "", errors.New("invalid server script mode")
+	}
 }
 
 func authorizeDeployTarget(release *model.DeployRelease, server *model.Server) error {

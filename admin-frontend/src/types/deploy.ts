@@ -1,5 +1,6 @@
 export type DeploySourceType = "local_path" | "upload"
 export type DeployScriptSource = "library" | "inline"
+export type DeployScriptMode = "common" | "prepend" | "append" | "replace"
 export type DeployReleaseStatus =
     | "pending"
     | "running"
@@ -25,6 +26,7 @@ export interface DeployTargetScriptInput {
     script_id?: number
     script_name?: string
     script_content?: string
+    script_mode?: DeployScriptMode
 }
 
 export interface DeployTemplateTarget extends DeployTargetScriptInput {
@@ -39,6 +41,10 @@ export interface DeployTemplate {
     name: string
     description?: string
     target_path: string
+    common_script_source?: DeployScriptSource
+    common_script_id?: number
+    common_script_name?: string
+    common_script_content?: string
     targets: DeployTemplateTarget[]
     created_at: string
     updated_at: string
@@ -68,6 +74,7 @@ export interface DeployReleaseTarget {
     script_name?: string
     script_content?: string
     change_kind?: "unchanged" | "script_replaced" | "server_added"
+    script_mode?: DeployScriptMode
 }
 
 export interface DeployRelease {

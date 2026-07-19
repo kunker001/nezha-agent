@@ -50,12 +50,14 @@ export function DeployReleaseDialog({
     const [timeout, setTimeoutValue] = useState(300)
     const [saving, setSaving] = useState(false)
     const [progress, setProgress] = useState(0)
+    /* eslint-disable react-hooks/set-state-in-effect -- reset wizard state when the dialog closes. */
     useEffect(() => {
         if (!open) {
             setStep(1)
             setProgress(0)
         }
     }, [open])
+    /* eslint-enable react-hooks/set-state-in-effect */
 
     const chooseTemplate = (id: number) => {
         setTemplateID(id)
@@ -70,16 +72,22 @@ export function DeployReleaseDialog({
                 script_id: target.script_id,
                 script_name: target.script_name,
                 script_content: target.script_content,
+                script_mode: target.script_mode || "replace",
             })),
         )
     }
+    const selectedTemplate = templates.find((item) => item.id === templateID)
+    const hasCommonScript = !!selectedTemplate?.common_script_content
     const mappingValid =
         targets.length > 0 &&
-        targets.every((target) =>
-            target.script_source === "library"
+        targets.every((target) => {
+            const mode = target.script_mode || "replace"
+            if (mode === "common") return hasCommonScript
+            if ((mode === "prepend" || mode === "append") && !hasCommonScript) return false
+            return target.script_source === "library"
                 ? !!target.script_id
-                : !!target.script_name?.trim() && !!target.script_content?.trim(),
-        )
+                : !!target.script_name?.trim() && !!target.script_content?.trim()
+        })
     const next = () => {
         if (step === 1 && (!templateID || !name.trim() || !targetPath.trim()))
             return toast.error("请选择模板并填写发布名称和目标路径")
@@ -177,6 +185,7 @@ export function DeployReleaseDialog({
                             scripts={scripts}
                             value={targets}
                             onChange={setTargets}
+                            hasCommonScript={hasCommonScript}
                         />
                     )}
                     {step === 3 && (
@@ -242,11 +251,37 @@ export function DeployReleaseDialog({
                                                 (server) => server.id === target.server_id,
                                             )?.name || target.server_id}{" "}
                                             →{" "}
-                                            {target.script_source === "library"
-                                                ? scripts.find(
-                                                      (script) => script.id === target.script_id,
-                                                  )?.name
-                                                : target.script_name}
+                                            {target.script_mode === "common"
+                                                ? "仅公共流程"
+                                                : target.script_mode === "prepend"
+                                                    ? `差异前置：${
+                                                        target.script_source === "library"
+                                                            ? scripts.find(
+                                                                (script) =>
+                                                                    script.id ===
+                                                                      target.script_id,
+                                                            )?.name
+                                                            : target.script_name
+                                                    }`
+                                                    : target.script_mode === "append"
+                                                        ? `差异后置：${
+                                                            target.script_source === "library"
+                                                                ? scripts.find(
+                                                                    (script) =>
+                                                                        script.id ===
+                                                                        target.script_id,
+                                                                )?.name
+                                                                : target.script_name
+                                                        }`
+                                                        : `完全替换：${
+                                                            target.script_source === "library"
+                                                                ? scripts.find(
+                                                                    (script) =>
+                                                                        script.id ===
+                                                                        target.script_id,
+                                                                )?.name
+                                                                : target.script_name
+                                                        }`}
                                         </li>
                                     ))}
                                 </ul>
