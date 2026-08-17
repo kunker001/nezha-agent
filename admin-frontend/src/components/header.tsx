@@ -6,15 +6,12 @@ import { DateTime } from "luxon"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useLocation, useNavigate } from "react-router-dom"
-
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar"
 import { Button } from "./ui/button"
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuGroup,
     DropdownMenuItem,
-    DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "./ui/dropdown-menu"
@@ -23,117 +20,144 @@ interface HeaderProps {
     onMenuClick?: () => void
 }
 
+const useInterval = (callback: () => void, delay?: number | null) => {
+    const saved = useRef<() => void>(() => {})
+    useEffect(() => { saved.current = callback })
+    useEffect(() => {
+        if (delay !== null) {
+            const id = setInterval(() => saved.current(), delay || 0)
+            return () => clearInterval(id)
+        }
+        return undefined
+    }, [delay])
+}
+
+const PAGE_TITLES: Record<string, string> = {
+    "/dashboard": "Server",
+    "/dashboard/service": "Service",
+    "/dashboard/cron": "Task",
+    "/dashboard/deploy": "ServiceDeployment",
+    "/dashboard/notification": "Notification",
+    "/dashboard/alert-rule": "AlertRule",
+    "/dashboard/notification-group": "NotifierGroup",
+    "/dashboard/ddns": "DDNS",
+    "/dashboard/nat": "NATT",
+    "/dashboard/port-forward": "PortForward",
+    "/dashboard/server-group": "Group",
+    "/dashboard/transfer": "Transfer.Title",
+    "/dashboard/profile": "Profile",
+    "/dashboard/settings": "Settings",
+    "/dashboard/settings/user": "User",
+    "/dashboard/settings/online-user": "OnlineUser",
+    "/dashboard/settings/waf": "WAF",
+    "/dashboard/settings/api-tokens": "ApiTokens",
+}
+
+function Clock() {
+    const [time, setTime] = useState(
+        DateTime.now().setLocale("en-US").toLocaleString({ ...DateTime.TIME_SIMPLE, hour12: true }),
+    )
+    useInterval(() => {
+        setTime(DateTime.now().setLocale("en-US").toLocaleString({ ...DateTime.TIME_SIMPLE, hour12: true }))
+    }, 1000)
+    return (
+        <span className="font-mono text-[11px] text-muted-foreground/60 tabular-nums">
+            {time}
+        </span>
+    )
+}
+
 export default function Header({ onMenuClick }: HeaderProps) {
     const { t } = useTranslation()
     const { logout } = useAuth()
-    const profile = useMainStore((store) => store.profile)
+    const profile = useMainStore((s) => s.profile)
     const isAdmin = profile?.role === 0
-
     const location = useLocation()
-    const [dropdownOpen, setDropdownOpen] = useState(false)
     const navigate = useNavigate()
+    const [open, setOpen] = useState(false)
 
-    const getPageTitle = () => {
-        const path = location.pathname
-        if (path === "/dashboard") return t("Server")
-        if (path === "/dashboard/service") return t("Service")
-        if (path === "/dashboard/cron") return t("Task")
-        if (path === "/dashboard/notification") return t("Notification")
-        if (path === "/dashboard/alert-rule") return t("AlertRule")
-        if (path === "/dashboard/notification-group") return t("NotifierGroup")
-        if (path === "/dashboard/ddns") return t("DDNS")
-        if (path === "/dashboard/nat") return t("NATT")
-        if (path === "/dashboard/port-forward") return t("PortForward")
-        if (path === "/dashboard/server-group") return t("Group")
-        if (path === "/dashboard/transfer") return t("Transfer.Title")
-        if (path === "/dashboard/profile") return t("Profile")
-        if (path === "/dashboard/settings") return t("Settings")
-        if (path === "/dashboard/settings/user") return t("User")
-        if (path === "/dashboard/settings/online-user") return t("OnlineUser")
-        if (path === "/dashboard/settings/waf") return t("WAF")
-        if (path === "/dashboard/settings/api-tokens") return t("ApiTokens")
-        return t("nezha")
-    }
+    const title = t(PAGE_TITLES[location.pathname] ?? "nezha")
 
     return (
-        <header className="h-14 border-b border-border bg-card px-5 flex items-center justify-between shrink-0 select-none relative z-20">
-
+        <header className="h-11 border-b border-border bg-card px-4 flex items-center justify-between shrink-0 select-none z-20">
             {/* Left */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
                 <Button
                     variant="ghost"
                     size="icon"
-                    className="md:hidden -ml-1 h-8 w-8"
+                    className="md:hidden h-7 w-7 -ml-1"
                     onClick={onMenuClick}
-                    aria-label="Open menu"
                 >
-                    <Menu className="h-4 w-4" />
+                    <Menu className="h-3.5 w-3.5" />
                 </Button>
-                <div className="flex items-center gap-2">
-                    <span className="md:hidden">
-                        <img className="h-5 w-5 opacity-80" src="/dashboard/logo.svg" alt="logo" />
-                    </span>
-                    <h1 className="text-sm font-semibold text-foreground tracking-tight">
-                        {getPageTitle()}
-                    </h1>
-                </div>
+                {/* mobile logo */}
+                <img
+                    className="h-4 w-4 opacity-70 md:hidden"
+                    src="/dashboard/logo.svg"
+                    alt="logo"
+                />
+                <span className="text-[13px] font-semibold text-foreground tracking-tight">
+                    {title}
+                </span>
             </div>
 
             {/* Right */}
-            <div className="flex items-center gap-2">
-                <Overview />
+            <div className="flex items-center gap-3">
+                {/* info strip – desktop only */}
+                <div className="hidden md:flex items-center gap-3 text-xs pr-3 border-r border-border">
+                    {profile && (
+                        <span className="text-[12px] text-muted-foreground/70">
+                            {profile.username}
+                            {profile.login_ip && (
+                                <span className="ml-2 font-mono text-[10px] text-muted-foreground/40">
+                                    {profile.login_ip}
+                                </span>
+                            )}
+                        </span>
+                    )}
+                    <Clock />
+                </div>
+
                 <ModeToggle />
 
                 {profile && (
-                    <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
+                    <DropdownMenu open={open} onOpenChange={setOpen}>
                         <DropdownMenuTrigger asChild>
-                            <Avatar className="h-7 w-7 cursor-pointer ring-1 ring-border hover:ring-foreground/30 transition-all duration-150">
+                            <Avatar className="h-6 w-6 cursor-pointer ring-1 ring-border hover:ring-foreground/25 transition-all">
                                 <AvatarImage
-                                    src={
-                                        "https://api.dicebear.com/7.x/notionists/svg?seed=" +
-                                        profile.username
-                                    }
+                                    src={`https://api.dicebear.com/7.x/notionists/svg?seed=${profile.username}`}
                                     alt={profile.username}
                                 />
-                                <AvatarFallback className="text-[10px] font-semibold bg-secondary text-foreground">
+                                <AvatarFallback className="text-[9px] font-semibold bg-secondary">
                                     {profile.username.substring(0, 2).toUpperCase()}
                                 </AvatarFallback>
                             </Avatar>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48 mt-1">
-                            <DropdownMenuLabel className="py-2">
-                                <div className="text-[10px] text-muted-foreground uppercase tracking-wider">{t("Username")}</div>
-                                <div className="text-sm font-semibold text-foreground mt-0.5 truncate">{profile.username}</div>
-                            </DropdownMenuLabel>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuGroup>
+                        <DropdownMenuContent align="end" className="w-44 mt-1.5 text-[13px]">
+                            <div className="px-2 py-2 border-b border-border mb-1">
+                                <p className="text-[10px] text-muted-foreground/60 uppercase tracking-wider">Signed in as</p>
+                                <p className="text-[13px] font-semibold mt-0.5 truncate">{profile.username}</p>
+                            </div>
+                            <DropdownMenuItem
+                                className="gap-2 cursor-pointer text-[13px] h-8"
+                                onClick={() => { setOpen(false); navigate("/dashboard/profile") }}
+                            >
+                                <User2 className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                {t("Profile")}
+                            </DropdownMenuItem>
+                            {isAdmin && (
                                 <DropdownMenuItem
-                                    onClick={() => {
-                                        setDropdownOpen(false)
-                                        navigate("/dashboard/profile")
-                                    }}
-                                    className="cursor-pointer text-sm gap-2"
+                                    className="gap-2 cursor-pointer text-[13px] h-8"
+                                    onClick={() => { setOpen(false); navigate("/dashboard/settings") }}
                                 >
-                                    <User2 className="h-3.5 w-3.5 text-muted-foreground" />
-                                    {t("Profile")}
+                                    <Settings className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                    {t("Settings")}
                                 </DropdownMenuItem>
-                                {isAdmin && (
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            setDropdownOpen(false)
-                                            navigate("/dashboard/settings")
-                                        }}
-                                        className="cursor-pointer text-sm gap-2"
-                                    >
-                                        <Settings className="h-3.5 w-3.5 text-muted-foreground" />
-                                        {t("Settings")}
-                                    </DropdownMenuItem>
-                                )}
-                            </DropdownMenuGroup>
+                            )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
+                                className="gap-2 cursor-pointer text-[13px] h-8 text-destructive focus:text-destructive focus:bg-destructive/8"
                                 onClick={logout}
-                                className="cursor-pointer text-sm gap-2 text-destructive focus:text-destructive focus:bg-destructive/8"
                             >
                                 <LogOut className="h-3.5 w-3.5" />
                                 {t("Logout")}
@@ -143,52 +167,5 @@ export default function Header({ onMenuClick }: HeaderProps) {
                 )}
             </div>
         </header>
-    )
-}
-
-// https://github.com/streamich/react-use/blob/master/src/useInterval.ts
-const useInterval = (callback: () => void, delay?: number | null) => {
-    const savedCallback = useRef<() => void>(() => {})
-    useEffect(() => {
-        savedCallback.current = callback
-    })
-    useEffect(() => {
-        if (delay !== null) {
-            const interval = setInterval(() => savedCallback.current(), delay || 0)
-            return () => clearInterval(interval)
-        }
-        return undefined
-    }, [delay])
-}
-
-function Overview() {
-    const { t } = useTranslation()
-    const profile = useMainStore((store) => store.profile)
-    const timeOption = { ...DateTime.TIME_SIMPLE, hour12: true }
-    const [timeString, setTimeString] = useState(
-        DateTime.now().setLocale("en-US").toLocaleString(timeOption),
-    )
-    useInterval(() => {
-        setTimeString(DateTime.now().setLocale("en-US").toLocaleString(timeOption))
-    }, 1000)
-
-    return (
-        <section className="hidden md:flex items-center gap-3 text-xs border-r border-border pr-3 mr-1">
-            {profile ? (
-                <span className="text-muted-foreground">
-                    {profile.username}
-                    {profile.login_ip && (
-                        <span className="ml-1.5 font-mono text-[10px] text-muted-foreground/60">
-                            {profile.login_ip}
-                        </span>
-                    )}
-                </span>
-            ) : (
-                <span className="text-muted-foreground text-xs">{t("LoginFirst")}</span>
-            )}
-            <span className="font-mono text-[11px] text-muted-foreground/70 tabular-nums">
-                {timeString}
-            </span>
-        </section>
     )
 }

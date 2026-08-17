@@ -8,6 +8,9 @@
     --radius-md: calc(var(--radius) - 2px);
     --radius-sm: calc(var(--radius) - 4px);
 
+    --font-sans: "Inter", "SF Pro Text", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+
     --color-background: hsl(var(--background));
     --color-foreground: hsl(var(--foreground));
     --color-card: hsl(var(--card));
@@ -33,86 +36,84 @@
     --color-chart-4: hsl(var(--chart-4));
     --color-chart-5: hsl(var(--chart-5));
 
-    --text-xsm: 0.825rem;
-    --text-xsm--line-height: 1.25rem;
+    --text-xsm: 0.75rem;
+    --text-xsm--line-height: 1.125rem;
 }
 
-/* ─── Light: warm off-white canvas ─── */
+/* ─── Light ─── */
 :root {
-    --radius: 0.375rem;
+    --radius: 0.25rem;
 
-    --background:    36 12% 97%;        /* #F8F7F5  warm bone */
-    --foreground:    20  8% 14%;        /* #262320  near-black */
+    --background:    0 0% 98%;
+    --foreground:    0 0% 9%;
 
-    --card:          0  0% 100%;        /* pure white card surface */
-    --card-foreground: 20 8% 14%;
+    --card:          0 0% 100%;
+    --card-foreground: 0 0% 9%;
 
-    --popover:       0  0% 100%;
-    --popover-foreground: 20 8% 14%;
+    --popover:       0 0% 100%;
+    --popover-foreground: 0 0% 9%;
 
-    /* primary = charcoal black. CTAs are dark on light. */
-    --primary:       20  8% 14%;
+    --primary:       0 0% 9%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary:     36 10% 93%;        /* #EDE9E4  warm light gray */
-    --secondary-foreground: 20 8% 30%;
+    --secondary:     0 0% 95%;
+    --secondary-foreground: 0 0% 20%;
 
-    --muted:         36 10% 93%;
-    --muted-foreground: 20 6% 48%;      /* #7D7772 */
+    --muted:         0 0% 95%;
+    --muted-foreground: 0 0% 45%;
 
-    --accent:        36 10% 90%;
-    --accent-foreground: 20 8% 14%;
+    --accent:        0 0% 92%;
+    --accent-foreground: 0 0% 9%;
 
     --destructive:   0 72% 51%;
     --destructive-foreground: 0 0% 100%;
 
-    --border:        30  8% 88%;        /* #E3DED9 */
-    --input:         30  8% 88%;
-    --ring:          20  8% 14%;
+    --border:        0 0% 89%;
+    --input:         0 0% 89%;
+    --ring:          0 0% 9%;
 
-    /* charts – muted, contextual */
-    --chart-1: 20  8% 14%;
-    --chart-2: 200 12% 45%;
-    --chart-3: 30  40% 55%;
-    --chart-4: 150 20% 45%;
-    --chart-5: 340 25% 55%;
+    --chart-1: 0 0% 20%;
+    --chart-2: 200 15% 40%;
+    --chart-3: 30 35% 50%;
+    --chart-4: 150 18% 42%;
+    --chart-5: 340 22% 52%;
 }
 
-/* ─── Dark: deep warm dark ─── */
+/* ─── Dark ─── */
 .dark {
-    --background:    220 13% 10%;       /* #181A1F */
-    --foreground:    36  12% 92%;       /* #EDEBE7 */
+    --background:    0 0% 8%;
+    --foreground:    0 0% 93%;
 
-    --card:          220 13% 13%;       /* #1E2026 */
-    --card-foreground: 36 12% 92%;
+    --card:          0 0% 10%;
+    --card-foreground: 0 0% 93%;
 
-    --popover:       220 13% 13%;
-    --popover-foreground: 36 12% 92%;
+    --popover:       0 0% 10%;
+    --popover-foreground: 0 0% 93%;
 
-    --primary:       36  12% 92%;       /* light on dark, text-dark CTA */
-    --primary-foreground: 220 13% 10%;
+    --primary:       0 0% 93%;
+    --primary-foreground: 0 0% 8%;
 
-    --secondary:     220 10% 18%;       /* #282C33 */
-    --secondary-foreground: 36 12% 75%;
+    --secondary:     0 0% 14%;
+    --secondary-foreground: 0 0% 70%;
 
-    --muted:         220 10% 18%;
-    --muted-foreground: 220 8% 52%;
+    --muted:         0 0% 14%;
+    --muted-foreground: 0 0% 50%;
 
-    --accent:        220 10% 22%;
-    --accent-foreground: 36 12% 92%;
+    --accent:        0 0% 17%;
+    --accent-foreground: 0 0% 93%;
 
-    --destructive:   0 62% 40%;
+    --destructive:   0 60% 38%;
     --destructive-foreground: 0 0% 100%;
 
-    --border:        220 10% 20%;       /* subtle dark divider */
-    --input:         220 10% 20%;
-    --ring:          36 12% 75%;
+    --border:        0 0% 16%;
+    --input:         0 0% 16%;
+    --ring:          0 0% 70%;
 
-    --chart-1: 36  12% 75%;
-    --chart-2: 200 20% 55%;
-    --chart-3: 30  40% 60%;
-    --chart-4: 150 25% 50%;
-    --chart-5: 340 25% 60%;
+    --chart-1: 0 0% 72%;
+    --chart-2: 200 18% 52%;
+    --chart-3: 30 35% 56%;
+    --chart-4: 150 22% 48%;
+    --chart-5: 340 22% 56%;
 }
 
 @layer base {
@@ -121,30 +122,60 @@
     }
     body {
         @apply bg-background text-foreground;
-        font-feature-settings: "cv11", "ss01";
+        font-family: var(--font-sans);
+        font-feature-settings: "cv11", "ss01", "cv01";
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+        letter-spacing: -0.01em;
     }
 }
 
-html,
-body,
-#root {
+html, body, #root {
     height: 100%;
 }
 
-/* ─── Scrollbar: ultra-thin ─── */
-::-webkit-scrollbar {
-    width: 4px;
-    height: 4px;
-}
-::-webkit-scrollbar-track {
-    background: transparent;
-}
+/* ─── Scrollbar ─── */
+::-webkit-scrollbar { width: 3px; height: 3px; }
+::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
     background: hsl(var(--border));
     border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--muted-foreground) / 0.4);
+    background: hsl(var(--muted-foreground) / 0.35);
+}
+
+/* ─── Typography baseline ─── */
+h1, h2, h3, h4 {
+    font-weight: 600;
+    letter-spacing: -0.02em;
+}
+
+/* ─── Table: CMS-style tight rows ─── */
+.cms-table th {
+    font-size: 0.6875rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: hsl(var(--muted-foreground));
+    padding: 0 12px 8px;
+    border-bottom: 1px solid hsl(var(--border));
+}
+.cms-table td {
+    padding: 0 12px;
+    height: 40px;
+    border-bottom: 1px solid hsl(var(--border));
+    font-size: 0.8125rem;
+}
+.cms-table tr:last-child td {
+    border-bottom: none;
+}
+.cms-table tr:hover td {
+    background: hsl(var(--muted) / 0.5);
+}
+
+/* ─── Focus ring: thin ─── */
+:focus-visible {
+    outline: 1.5px solid hsl(var(--ring));
+    outline-offset: 1px;
 }

@@ -1,7 +1,7 @@
 import Header from "@/components/header"
 import { Sidebar } from "@/components/sidebar"
 import { ThemeProvider } from "@/components/theme-provider"
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
+import { Drawer, DrawerContent } from "@/components/ui/drawer"
 import { Toaster } from "@/components/ui/sonner"
 import useSetting from "@/hooks/useSetting"
 import i18n from "@/lib/i18n"
@@ -32,9 +32,7 @@ export default function Root() {
         }
     }, [settingData?.config?.language])
 
-    if (error) {
-        throw error
-    }
+    if (error) throw error
 
     const isLoginPage = location.pathname === "/dashboard/login"
     const isAIWorkspace = location.pathname === "/dashboard/terminal/ai"
@@ -64,26 +62,32 @@ export default function Root() {
 
     return (
         <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-            <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground text-sm">
+            <div className="flex h-screen w-screen overflow-hidden bg-background text-sm">
                 {/* Desktop Sidebar */}
-                <Sidebar className="hidden md:flex md:w-56 shrink-0" />
+                <Sidebar className="hidden md:flex shrink-0" />
 
-                {/* Main */}
-                <div className="flex flex-col flex-1 h-full min-w-0 overflow-hidden">
+                {/* Main area */}
+                <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
                     <Header onMenuClick={() => setMobileOpen(true)} />
 
                     <main
-                        className={`flex-1 px-6 py-5 md:px-8 ${
-                            isTerminalPage ? "overflow-hidden" : "overflow-y-auto"
+                        className={`flex-1 ${
+                            isTerminalPage
+                                ? "overflow-hidden"
+                                : "overflow-y-auto"
                         }`}
                     >
-                        <div className={`mx-auto w-full ${isTerminalPage ? "h-full min-h-0" : ""}`}>
+                        <div
+                            className={`mx-auto w-full max-w-7xl px-5 py-5 ${
+                                isTerminalPage ? "h-full min-h-0" : ""
+                            }`}
+                        >
                             <Outlet />
                         </div>
+
                         {!isTerminalPage && (
-                            <footer className="mt-16 mb-4 text-muted-foreground/40 text-[11px] text-center">
-                                © 2019-{new Date().getFullYear()} {t("nezha")}{" "}
-                                {settingData?.version}
+                            <footer className="mt-12 mb-4 text-[11px] text-muted-foreground/30 text-center">
+                                © 2019–{new Date().getFullYear()} {t("nezha")} {settingData?.version}
                             </footer>
                         )}
                     </main>
@@ -92,14 +96,12 @@ export default function Root() {
 
             {/* Mobile Drawer */}
             <Drawer open={mobileOpen} onOpenChange={setMobileOpen}>
-                <DrawerContent className="max-h-[85vh]">
-                    <DrawerHeader className="text-left border-b border-border pb-3 px-5">
-                        <DrawerTitle className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-                            {t("NavigateTo")}
-                        </DrawerTitle>
-                    </DrawerHeader>
-                    <div className="overflow-y-auto pb-8">
-                        <Sidebar className="border-r-0" onItemClick={() => setMobileOpen(false)} />
+                <DrawerContent className="max-h-[88vh] p-0">
+                    <div className="overflow-y-auto">
+                        <Sidebar
+                            className="border-r-0 w-full"
+                            onItemClick={() => setMobileOpen(false)}
+                        />
                     </div>
                 </DrawerContent>
             </Drawer>

@@ -32,20 +32,16 @@ const formSchema = z.object({
 function Login() {
     const { login, loginOauth2 } = useAuth()
     const { data: settingData } = useSetting()
+    const { t } = useTranslation()
 
     useEffect(() => {
         const oauth2 = new URLSearchParams(window.location.search).get("oauth2")
-        if (oauth2) {
-            loginOauth2()
-        }
+        if (oauth2) loginOauth2()
     }, [loginOauth2])
 
     const form = useForm<z.infer<typeof formSchema>>({
         resolver: zodResolver(formSchema),
-        defaultValues: {
-            username: "",
-            password: "",
-        },
+        defaultValues: { username: "", password: "" },
     })
 
     function onSubmit(values: z.infer<typeof formSchema>) {
@@ -54,57 +50,52 @@ function Login() {
 
     async function loginWith(provider: string) {
         try {
-            const redirectUrl = await getOauth2RedirectURL(provider, Oauth2RequestType.LOGIN)
-            window.location.assign(redirectUrl.redirect!)
-        } catch (error: any) {
-            toast.error(error.message)
+            const r = await getOauth2RedirectURL(provider, Oauth2RequestType.LOGIN)
+            window.location.assign(r.redirect!)
+        } catch (e: any) {
+            toast.error(e.message)
         }
     }
 
-    const { t } = useTranslation()
-    const siteName = settingData?.config?.site_name || t("nezha")
-    const hasOauth = settingData?.config?.oauth2_providers && settingData.config.oauth2_providers.length > 0
+    const siteName = settingData?.config?.site_name || "Nezha"
+    const providers = settingData?.config?.oauth2_providers ?? []
 
     return (
-        <div className="w-full max-w-sm mx-4">
-            {/* Brand mark */}
-            <div className="flex flex-col items-center mb-8 gap-3">
-                <img
-                    className="h-8 w-8 opacity-90"
-                    src="/dashboard/logo.svg"
-                    alt="logo"
-                />
+        <div className="w-full max-w-[340px] mx-4">
+            {/* Brand */}
+            <div className="flex flex-col items-center mb-10 gap-2.5">
+                <img className="h-7 w-7 opacity-80" src="/dashboard/logo.svg" alt="logo" />
                 <div className="text-center">
-                    <h1 className="text-lg font-semibold text-foreground tracking-tight">
+                    <h1 className="text-[15px] font-semibold text-foreground tracking-tight">
                         {siteName}
                     </h1>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                        {t("Login")}
+                    <p className="text-[12px] text-muted-foreground mt-0.5">
+                        Sign in to continue
                     </p>
                 </div>
             </div>
 
-            {/* Card */}
-            <div className="bg-card border border-border rounded-lg p-6 shadow-sm">
+            {/* Form card */}
+            <div className="border border-border rounded-md bg-card p-5">
                 <Form {...form}>
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3.5">
                         <FormField
                             control={form.control}
                             name="username"
                             render={({ field }) => (
-                                <FormItem className="space-y-1.5">
-                                    <FormLabel className="text-xs font-medium text-muted-foreground">
+                                <FormItem className="space-y-1">
+                                    <FormLabel className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
                                         {t("Username")}
                                     </FormLabel>
                                     <FormControl>
                                         <Input
                                             placeholder="admin"
                                             autoComplete="username"
-                                            className="h-9 text-sm"
+                                            className="h-8 text-[13px] rounded-[4px]"
                                             {...field}
                                         />
                                     </FormControl>
-                                    <FormMessage className="text-xs" />
+                                    <FormMessage className="text-[11px]" />
                                 </FormItem>
                             )}
                         />
@@ -112,8 +103,8 @@ function Login() {
                             control={form.control}
                             name="password"
                             render={({ field }) => (
-                                <FormItem className="space-y-1.5">
-                                    <FormLabel className="text-xs font-medium text-muted-foreground">
+                                <FormItem className="space-y-1">
+                                    <FormLabel className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
                                         {t("Password")}
                                     </FormLabel>
                                     <FormControl>
@@ -121,42 +112,38 @@ function Login() {
                                             type="password"
                                             placeholder="••••••••"
                                             autoComplete="current-password"
-                                            className="h-9 text-sm"
+                                            className="h-8 text-[13px] rounded-[4px]"
                                             {...field}
                                         />
                                     </FormControl>
-                                    <FormMessage className="text-xs" />
+                                    <FormMessage className="text-[11px]" />
                                 </FormItem>
                             )}
                         />
                         <Button
                             type="submit"
-                            className="w-full h-9 text-sm font-medium mt-1"
+                            className="w-full h-8 text-[13px] font-medium rounded-[4px] mt-1"
                         >
                             {t("Login")}
                         </Button>
                     </form>
                 </Form>
 
-                {hasOauth && (
+                {providers.length > 0 && (
                     <>
-                        <div className="relative my-4">
-                            <div className="absolute inset-0 flex items-center">
-                                <span className="w-full border-t border-border" />
-                            </div>
-                            <div className="relative flex justify-center">
-                                <span className="bg-card px-2 text-[10px] uppercase tracking-widest text-muted-foreground">
-                                    or
-                                </span>
-                            </div>
+                        <div className="flex items-center gap-2 my-4">
+                            <span className="flex-1 border-t border-border" />
+                            <span className="text-[10px] uppercase tracking-widest text-muted-foreground/50">
+                                or
+                            </span>
+                            <span className="flex-1 border-t border-border" />
                         </div>
-
-                        <div className="grid grid-cols-1 gap-2">
-                            {settingData!.config!.oauth2_providers!.map((p: string, idx: number) => (
+                        <div className="flex flex-col gap-2">
+                            {providers.map((p: string, i: number) => (
                                 <Button
-                                    key={idx}
+                                    key={i}
                                     variant="outline"
-                                    className="w-full h-9 text-sm gap-2"
+                                    className="w-full h-8 text-[13px] gap-2 rounded-[4px]"
                                     onClick={() => loginWith(p)}
                                 >
                                     {p === "GitHub" && <GitHubIcon className="size-3.5" />}
@@ -168,8 +155,8 @@ function Login() {
                 )}
             </div>
 
-            <p className="text-center text-[10px] text-muted-foreground/50 mt-6">
-                © 2019-{new Date().getFullYear()} {t("nezha")}
+            <p className="text-center text-[10px] text-muted-foreground/35 mt-5">
+                © 2019–{new Date().getFullYear()} {t("nezha")}
             </p>
         </div>
     )
