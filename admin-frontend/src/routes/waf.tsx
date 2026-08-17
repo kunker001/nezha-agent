@@ -257,9 +257,9 @@ export default function WAFPage() {
     }
 
     return (
-        <div className="px-3">
-            <SettingsTab className="mt-6 w-full" />
-            <div className="flex mt-4 mb-4">
+        <div className="w-full">
+            <SettingsTab className="mb-3 w-full" />
+            <div className="flex mb-3">
                 {isAdmin && (
                     <HeaderButtonGroup
                         className="flex-2 flex gap-2 ml-auto"

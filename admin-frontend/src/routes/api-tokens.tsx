@@ -70,10 +70,10 @@ export default function ApiTokensPage() {
     }
 
     return (
-        <div className="px-3">
-            <SettingsTab className="mt-6 w-full" />
+        <div className="w-full">
+            <SettingsTab className="mb-3 w-full" />
 
-            <div className="flex mt-4 mb-4 items-center justify-between">
+            <div className="flex mb-3 items-center justify-between">
                 <h2 className="text-lg font-semibold">{t("ApiTokens")}</h2>
                 <Button onClick={() => setCreateOpen(true)}>{t("CreateApiToken")}</Button>
             </div>

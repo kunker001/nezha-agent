@@ -128,8 +128,8 @@ export default function SettingsPage() {
     }
 
     return (
-        <div className="px-3">
-            <SettingsTab className="mt-6 mb-4 w-full" />
+        <div className="w-full">
+            <SettingsTab className="mb-3 w-full" />
             <div>
                 <Form {...form}>
                     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-2 my-2">

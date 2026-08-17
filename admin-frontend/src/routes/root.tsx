@@ -78,15 +78,15 @@ export default function Root() {
                         <div
                             className={
                                 isTerminalPage
-                                    ? "h-full min-h-0 p-4 md:p-6"
-                                    : "mx-auto w-full max-w-7xl p-4 md:p-6"
+                                    ? "h-full min-h-0 p-2 md:p-3"
+                                    : "w-full p-2 md:p-3"
                             }
                         >
                             <Outlet />
                         </div>
 
                         {!isTerminalPage && (
-                            <footer className="pb-6 text-center text-xs text-muted-foreground">
+                            <footer className="pb-3 text-center text-xs text-muted-foreground">
                                 © 2019–{new Date().getFullYear()} {t("nezha")}{" "}
                                 {settingData?.version}
                             </footer>

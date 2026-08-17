@@ -57,7 +57,7 @@ export default function ProfilePage() {
     const providers = settingData?.config?.oauth2_providers ?? []
 
     return (
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+        <div className="flex w-full max-w-3xl flex-col gap-4">
             <Card>
                 <CardHeader className="flex-row items-center gap-4 space-y-0">
                     <Avatar className="h-16 w-16 rounded-lg">

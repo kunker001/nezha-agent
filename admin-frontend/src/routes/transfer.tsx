@@ -180,7 +180,7 @@ export default function TransferPage() {
     const rows = useMemo(() => data ?? [], [data])
 
     return (
-        <div className="px-3">
+        <div className="w-full">
             <h1 className="mt-6 text-2xl font-semibold">{t("Transfer.Title")}</h1>
             <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
                 {t("Transfer.PageHint")}

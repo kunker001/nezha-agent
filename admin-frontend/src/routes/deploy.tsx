@@ -739,7 +739,7 @@ export default function DeployPage() {
     }
 
     return (
-        <div className="space-y-5 p-4 md:p-6">
+        <div className="space-y-4">
             <div className="flex items-center justify-between">
                 <div>
                     <h1 className="text-2xl font-semibold">服务发布</h1>
