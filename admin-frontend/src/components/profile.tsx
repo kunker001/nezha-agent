@@ -1,4 +1,4 @@
-import { getProfile, updateProfile } from "@/api/user"
+import { updateProfile } from "@/api/user"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -22,6 +22,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { useAuth } from "@/hooks/useAuth"
 import { useMainStore } from "@/hooks/useMainStore"
 import { asOptionalField } from "@/lib/utils"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -40,7 +41,8 @@ const profileFormSchema = z.object({
 
 export const ProfileCard = ({ className }: { className: string }) => {
     const { t } = useTranslation()
-    const { profile, setProfile } = useMainStore()
+    const { profile } = useMainStore()
+    const { logout } = useAuth()
 
     const form = useForm({
         resolver: zodResolver(profileFormSchema) as any,
@@ -67,10 +69,12 @@ export const ProfileCard = ({ className }: { className: string }) => {
             })
             return
         }
-        const profile = await getProfile()
-        setProfile(profile)
+        // Password changed: backend revokes all JWT sessions (TokenVersion bump).
+        // The current token is now invalid, so we must log out and re-authenticate
+        // instead of calling getProfile() with a stale token.
         setOpen(false)
-        form.reset()
+        toast(t("PasswordChangedPleaseLogin") || "Password updated. Please log in again.")
+        logout()
     }
 
     return (

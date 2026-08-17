@@ -122,6 +122,7 @@
     "CopyPath": "复制路径",
     "Goto": "前往",
     "UpdateProfile": "更新个人资料",
+    "PasswordChangedPleaseLogin": "密码修改成功，请重新登录。",
     "NewUsername": "新用户名",
     "OriginalPassword": "原始密码",
     "NewPassword": "新密码",

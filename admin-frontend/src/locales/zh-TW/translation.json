@@ -109,6 +109,7 @@
     "CopyPath": "複製路徑",
     "Goto": "前往",
     "UpdateProfile": "更新個人資料",
+    "PasswordChangedPleaseLogin": "密碼修改成功，請重新登入。",
     "NewUsername": "新用戶名",
     "OriginalPassword": "原始密碼",
     "NewPassword": "新密碼",

@@ -122,6 +122,7 @@
     "CopyPath": "Copy path",
     "Goto": "Go to",
     "UpdateProfile": "Update Profile",
+    "PasswordChangedPleaseLogin": "Password updated. Please log in again.",
     "NewUsername": "New Username",
     "OriginalPassword": "Original Password",
     "NewPassword": "New Password",
