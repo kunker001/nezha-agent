@@ -6,13 +6,13 @@ import (
 	"log"
 	"strings"
 
-	petname "github.com/dustinkirkland/golang-petname"
 	"github.com/hashicorp/go-uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/nezhahq/nezha/model"
+	"github.com/nezhahq/nezha/pkg/utils"
 	"github.com/nezhahq/nezha/service/singleton"
 )
 
@@ -161,7 +161,7 @@ func (a *authHandler) check(ctx context.Context) (uint64, error) {
 		return 0, status.Error(codes.Unauthenticated, err.Error())
 	}
 	if !hasID {
-		s := model.Server{UUID: clientUUID, Name: petname.Generate(2, "-"), Common: model.Common{
+		s := model.Server{UUID: clientUUID, Name: utils.GenerateChineseName(), Common: model.Common{
 			UserID: userId,
 		}}
 		if err := singleton.DB.Create(&s).Error; err != nil {
