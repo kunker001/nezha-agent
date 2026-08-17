@@ -41,10 +41,10 @@ export default function Root() {
     if (isLoginPage) {
         return (
             <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-                <main className="h-screen w-screen flex items-center justify-center bg-background">
+                <main className="flex min-h-svh w-full items-center justify-center bg-background p-4">
                     <Outlet />
                 </main>
-                <Toaster />
+                <Toaster richColors closeButton position="top-center" />
             </ThemeProvider>
         )
     }
@@ -52,61 +52,61 @@ export default function Root() {
     if (isAIWorkspace) {
         return (
             <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-                <main className="h-screen w-screen overflow-hidden bg-background p-3 text-sm text-foreground md:p-5">
+                <main className="h-svh w-full overflow-hidden bg-background p-3 text-sm md:p-5">
                     <Outlet />
                 </main>
-                <Toaster />
+                <Toaster richColors closeButton position="top-center" />
             </ThemeProvider>
         )
     }
 
     return (
         <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-            <div className="flex h-screen w-screen overflow-hidden bg-background text-sm">
-                {/* Desktop Sidebar */}
-                <Sidebar className="hidden md:flex shrink-0" />
+            <div className="flex h-svh w-full overflow-hidden bg-background">
+                <Sidebar className="hidden md:flex" />
 
-                {/* Main area */}
-                <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
+                <div className="flex min-w-0 flex-1 flex-col">
                     <Header onMenuClick={() => setMobileOpen(true)} />
 
                     <main
-                        className={`flex-1 ${
+                        className={
                             isTerminalPage
-                                ? "overflow-hidden"
-                                : "overflow-y-auto"
-                        }`}
+                                ? "min-h-0 flex-1 overflow-hidden"
+                                : "flex-1 overflow-y-auto"
+                        }
                     >
                         <div
-                            className={`mx-auto w-full max-w-7xl px-5 py-5 ${
-                                isTerminalPage ? "h-full min-h-0" : ""
-                            }`}
+                            className={
+                                isTerminalPage
+                                    ? "h-full min-h-0 p-4 md:p-6"
+                                    : "mx-auto w-full max-w-7xl p-4 md:p-6"
+                            }
                         >
                             <Outlet />
                         </div>
 
                         {!isTerminalPage && (
-                            <footer className="mt-12 mb-4 text-[11px] text-muted-foreground/30 text-center">
-                                © 2019–{new Date().getFullYear()} {t("nezha")} {settingData?.version}
+                            <footer className="pb-6 text-center text-xs text-muted-foreground">
+                                © 2019–{new Date().getFullYear()} {t("nezha")}{" "}
+                                {settingData?.version}
                             </footer>
                         )}
                     </main>
                 </div>
             </div>
 
-            {/* Mobile Drawer */}
             <Drawer open={mobileOpen} onOpenChange={setMobileOpen}>
-                <DrawerContent className="max-h-[88vh] p-0">
+                <DrawerContent className="max-h-[90vh] p-0">
                     <div className="overflow-y-auto">
                         <Sidebar
-                            className="border-r-0 w-full"
+                            className="w-full border-r-0"
                             onItemClick={() => setMobileOpen(false)}
                         />
                     </div>
                 </DrawerContent>
             </Drawer>
 
-            <Toaster />
+            <Toaster richColors closeButton position="top-center" />
         </ThemeProvider>
     )
 }

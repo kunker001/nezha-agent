@@ -1,6 +1,14 @@
 import { Oauth2RequestType, getOauth2RedirectURL } from "@/api/oauth2"
 import { Button } from "@/components/ui/button"
 import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardFooter,
+    CardHeader,
+    CardTitle,
+} from "@/components/ui/card"
+import {
     Form,
     FormControl,
     FormField,
@@ -10,6 +18,7 @@ import {
 } from "@/components/ui/form"
 import { GitHubIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
+import { Separator } from "@/components/ui/separator"
 import { useAuth } from "@/hooks/useAuth"
 import useSetting from "@/hooks/useSetting"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -61,103 +70,97 @@ function Login() {
     const providers = settingData?.config?.oauth2_providers ?? []
 
     return (
-        <div className="w-full max-w-[340px] mx-4">
-            {/* Brand */}
-            <div className="flex flex-col items-center mb-10 gap-2.5">
-                <img className="h-7 w-7 opacity-80" src="/dashboard/logo.svg" alt="logo" />
-                <div className="text-center">
-                    <h1 className="text-[15px] font-semibold text-foreground tracking-tight">
-                        {siteName}
-                    </h1>
-                    <p className="text-[12px] text-muted-foreground mt-0.5">
-                        Sign in to continue
+        <div className="flex w-full max-w-sm flex-col gap-6">
+            <div className="flex flex-col items-center gap-2 text-center">
+                <img className="h-8 w-8" src="/dashboard/logo.svg" alt="logo" />
+                <h1 className="text-xl font-semibold tracking-tight">{siteName}</h1>
+                <p className="text-sm text-muted-foreground">Sign in to your account</p>
+            </div>
+
+            <Card>
+                <CardHeader className="space-y-1">
+                    <CardTitle className="text-base">{t("Login")}</CardTitle>
+                    <CardDescription>Enter your credentials to continue</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <Form {...form}>
+                        <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4">
+                            <FormField
+                                control={form.control}
+                                name="username"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>{t("Username")}</FormLabel>
+                                        <FormControl>
+                                            <Input
+                                                placeholder="admin"
+                                                autoComplete="username"
+                                                {...field}
+                                            />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                            <FormField
+                                control={form.control}
+                                name="password"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>{t("Password")}</FormLabel>
+                                        <FormControl>
+                                            <Input
+                                                type="password"
+                                                placeholder="••••••••"
+                                                autoComplete="current-password"
+                                                {...field}
+                                            />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                            <Button type="submit" className="w-full">
+                                {t("Login")}
+                            </Button>
+                        </form>
+                    </Form>
+
+                    {providers.length > 0 && (
+                        <div className="mt-6 grid gap-4">
+                            <div className="relative">
+                                <div className="absolute inset-0 flex items-center">
+                                    <Separator />
+                                </div>
+                                <div className="relative flex justify-center text-xs uppercase">
+                                    <span className="bg-card px-2 text-muted-foreground">
+                                        Or continue with
+                                    </span>
+                                </div>
+                            </div>
+                            <div className="grid gap-2">
+                                {providers.map((p: string, i: number) => (
+                                    <Button
+                                        key={i}
+                                        variant="outline"
+                                        className="w-full"
+                                        type="button"
+                                        onClick={() => loginWith(p)}
+                                    >
+                                        {p === "GitHub" && <GitHubIcon className="size-4" />}
+                                        {p}
+                                    </Button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </CardContent>
+                <CardFooter className="justify-center">
+                    <p className="text-xs text-muted-foreground">
+                        © 2019–{new Date().getFullYear()} {t("nezha")}
                     </p>
-                </div>
-            </div>
-
-            {/* Form card */}
-            <div className="border border-border rounded-md bg-card p-5">
-                <Form {...form}>
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3.5">
-                        <FormField
-                            control={form.control}
-                            name="username"
-                            render={({ field }) => (
-                                <FormItem className="space-y-1">
-                                    <FormLabel className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-                                        {t("Username")}
-                                    </FormLabel>
-                                    <FormControl>
-                                        <Input
-                                            placeholder="admin"
-                                            autoComplete="username"
-                                            className="h-8 text-[13px] rounded-[4px]"
-                                            {...field}
-                                        />
-                                    </FormControl>
-                                    <FormMessage className="text-[11px]" />
-                                </FormItem>
-                            )}
-                        />
-                        <FormField
-                            control={form.control}
-                            name="password"
-                            render={({ field }) => (
-                                <FormItem className="space-y-1">
-                                    <FormLabel className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-                                        {t("Password")}
-                                    </FormLabel>
-                                    <FormControl>
-                                        <Input
-                                            type="password"
-                                            placeholder="••••••••"
-                                            autoComplete="current-password"
-                                            className="h-8 text-[13px] rounded-[4px]"
-                                            {...field}
-                                        />
-                                    </FormControl>
-                                    <FormMessage className="text-[11px]" />
-                                </FormItem>
-                            )}
-                        />
-                        <Button
-                            type="submit"
-                            className="w-full h-8 text-[13px] font-medium rounded-[4px] mt-1"
-                        >
-                            {t("Login")}
-                        </Button>
-                    </form>
-                </Form>
-
-                {providers.length > 0 && (
-                    <>
-                        <div className="flex items-center gap-2 my-4">
-                            <span className="flex-1 border-t border-border" />
-                            <span className="text-[10px] uppercase tracking-widest text-muted-foreground/50">
-                                or
-                            </span>
-                            <span className="flex-1 border-t border-border" />
-                        </div>
-                        <div className="flex flex-col gap-2">
-                            {providers.map((p: string, i: number) => (
-                                <Button
-                                    key={i}
-                                    variant="outline"
-                                    className="w-full h-8 text-[13px] gap-2 rounded-[4px]"
-                                    onClick={() => loginWith(p)}
-                                >
-                                    {p === "GitHub" && <GitHubIcon className="size-3.5" />}
-                                    {p}
-                                </Button>
-                            ))}
-                        </div>
-                    </>
-                )}
-            </div>
-
-            <p className="text-center text-[10px] text-muted-foreground/35 mt-5">
-                © 2019–{new Date().getFullYear()} {t("nezha")}
-            </p>
+                </CardFooter>
+            </Card>
         </div>
     )
 }

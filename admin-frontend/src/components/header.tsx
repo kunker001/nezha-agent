@@ -12,9 +12,11 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "./ui/dropdown-menu"
+import { Separator } from "./ui/separator"
 
 interface HeaderProps {
     onMenuClick?: () => void
@@ -22,7 +24,9 @@ interface HeaderProps {
 
 const useInterval = (callback: () => void, delay?: number | null) => {
     const saved = useRef<() => void>(() => {})
-    useEffect(() => { saved.current = callback })
+    useEffect(() => {
+        saved.current = callback
+    })
     useEffect(() => {
         if (delay !== null) {
             const id = setInterval(() => saved.current(), delay || 0)
@@ -58,13 +62,13 @@ function Clock() {
         DateTime.now().setLocale("en-US").toLocaleString({ ...DateTime.TIME_SIMPLE, hour12: true }),
     )
     useInterval(() => {
-        setTime(DateTime.now().setLocale("en-US").toLocaleString({ ...DateTime.TIME_SIMPLE, hour12: true }))
+        setTime(
+            DateTime.now()
+                .setLocale("en-US")
+                .toLocaleString({ ...DateTime.TIME_SIMPLE, hour12: true }),
+        )
     }, 1000)
-    return (
-        <span className="font-mono text-[11px] text-muted-foreground/60 tabular-nums">
-            {time}
-        </span>
-    )
+    return <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{time}</span>
 }
 
 export default function Header({ onMenuClick }: HeaderProps) {
@@ -79,87 +83,91 @@ export default function Header({ onMenuClick }: HeaderProps) {
     const title = t(PAGE_TITLES[location.pathname] ?? "nezha")
 
     return (
-        <header className="h-11 border-b border-border bg-card px-4 flex items-center justify-between shrink-0 select-none z-20">
-            {/* Left */}
-            <div className="flex items-center gap-2">
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className="md:hidden h-7 w-7 -ml-1"
-                    onClick={onMenuClick}
-                >
-                    <Menu className="h-3.5 w-3.5" />
-                </Button>
-                {/* mobile logo */}
-                <img
-                    className="h-4 w-4 opacity-70 md:hidden"
-                    src="/dashboard/logo.svg"
-                    alt="logo"
-                />
-                <span className="text-[13px] font-semibold text-foreground tracking-tight">
-                    {title}
-                </span>
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+            <Button
+                variant="ghost"
+                size="icon"
+                className="md:hidden"
+                onClick={onMenuClick}
+                aria-label="Open menu"
+            >
+                <Menu className="h-4 w-4" />
+            </Button>
+
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+                <img className="h-4 w-4 md:hidden" src="/dashboard/logo.svg" alt="logo" />
+                <h1 className="truncate text-sm font-semibold tracking-tight">{title}</h1>
             </div>
 
-            {/* Right */}
-            <div className="flex items-center gap-3">
-                {/* info strip – desktop only */}
-                <div className="hidden md:flex items-center gap-3 text-xs pr-3 border-r border-border">
-                    {profile && (
-                        <span className="text-[12px] text-muted-foreground/70">
-                            {profile.username}
-                            {profile.login_ip && (
-                                <span className="ml-2 font-mono text-[10px] text-muted-foreground/40">
-                                    {profile.login_ip}
-                                </span>
-                            )}
-                        </span>
-                    )}
-                    <Clock />
-                </div>
+            <div className="flex items-center gap-1.5">
+                {profile && (
+                    <div className="mr-1 hidden items-center gap-2 text-xs text-muted-foreground md:flex">
+                        <span className="max-w-[10rem] truncate">{profile.username}</span>
+                        {profile.login_ip && (
+                            <>
+                                <Separator orientation="vertical" className="h-4" />
+                                <span className="font-mono text-[11px]">{profile.login_ip}</span>
+                            </>
+                        )}
+                        <Separator orientation="vertical" className="h-4" />
+                        <Clock />
+                    </div>
+                )}
 
                 <ModeToggle />
 
                 {profile && (
                     <DropdownMenu open={open} onOpenChange={setOpen}>
                         <DropdownMenuTrigger asChild>
-                            <Avatar className="h-6 w-6 cursor-pointer ring-1 ring-border hover:ring-foreground/25 transition-all">
-                                <AvatarImage
-                                    src={`https://api.dicebear.com/7.x/notionists/svg?seed=${profile.username}`}
-                                    alt={profile.username}
-                                />
-                                <AvatarFallback className="text-[9px] font-semibold bg-secondary">
-                                    {profile.username.substring(0, 2).toUpperCase()}
-                                </AvatarFallback>
-                            </Avatar>
+                            <Button variant="ghost" className="relative h-8 w-8 rounded-full p-0">
+                                <Avatar className="h-8 w-8">
+                                    <AvatarImage
+                                        src={`https://api.dicebear.com/7.x/notionists/svg?seed=${profile.username}`}
+                                        alt={profile.username}
+                                    />
+                                    <AvatarFallback className="text-xs">
+                                        {profile.username.substring(0, 2).toUpperCase()}
+                                    </AvatarFallback>
+                                </Avatar>
+                            </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-44 mt-1.5 text-[13px]">
-                            <div className="px-2 py-2 border-b border-border mb-1">
-                                <p className="text-[10px] text-muted-foreground/60 uppercase tracking-wider">Signed in as</p>
-                                <p className="text-[13px] font-semibold mt-0.5 truncate">{profile.username}</p>
-                            </div>
+                        <DropdownMenuContent className="w-56" align="end" forceMount>
+                            <DropdownMenuLabel className="font-normal">
+                                <div className="flex flex-col space-y-1">
+                                    <p className="text-sm font-medium leading-none">
+                                        {profile.username}
+                                    </p>
+                                    {profile.login_ip && (
+                                        <p className="text-xs leading-none text-muted-foreground font-mono">
+                                            {profile.login_ip}
+                                        </p>
+                                    )}
+                                </div>
+                            </DropdownMenuLabel>
+                            <DropdownMenuSeparator />
                             <DropdownMenuItem
-                                className="gap-2 cursor-pointer text-[13px] h-8"
-                                onClick={() => { setOpen(false); navigate("/dashboard/profile") }}
+                                onClick={() => {
+                                    setOpen(false)
+                                    navigate("/dashboard/profile")
+                                }}
                             >
-                                <User2 className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                <User2 />
                                 {t("Profile")}
                             </DropdownMenuItem>
                             {isAdmin && (
                                 <DropdownMenuItem
-                                    className="gap-2 cursor-pointer text-[13px] h-8"
-                                    onClick={() => { setOpen(false); navigate("/dashboard/settings") }}
+                                    onClick={() => {
+                                        setOpen(false)
+                                        navigate("/dashboard/settings")
+                                    }}
                                 >
-                                    <Settings className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                    <Settings />
                                     {t("Settings")}
                                 </DropdownMenuItem>
                             )}
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                                className="gap-2 cursor-pointer text-[13px] h-8 text-destructive focus:text-destructive focus:bg-destructive/8"
-                                onClick={logout}
-                            >
-                                <LogOut className="h-3.5 w-3.5" />
+                            <DropdownMenuItem onClick={logout}>
+                                <LogOut />
                                 {t("Logout")}
                             </DropdownMenuItem>
                         </DropdownMenuContent>

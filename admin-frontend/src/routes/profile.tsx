@@ -2,7 +2,16 @@ import { Oauth2RequestType, getOauth2RedirectURL, unbindOauth2 } from "@/api/oau
 import { getProfile } from "@/api/user"
 import { ProfileCard } from "@/components/profile"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from "@/components/ui/card"
+import { Separator } from "@/components/ui/separator"
 import { useMainStore } from "@/hooks/useMainStore"
 import { useServer } from "@/hooks/useServer"
 import useSetting from "@/hooks/useSetting"
@@ -48,109 +57,102 @@ export default function ProfilePage() {
     const providers = settingData?.config?.oauth2_providers ?? []
 
     return (
-        <div className="max-w-2xl space-y-6">
-            {/* Identity */}
-            <div className="border border-border rounded-md bg-card overflow-hidden">
-                <div className="px-5 py-4 border-b border-border">
-                    <h2 className="text-[13px] font-semibold">{t("Profile")}</h2>
-                </div>
-                <div className="px-5 py-5 flex items-center gap-5">
-                    <Avatar className="h-14 w-14 shrink-0 rounded-md ring-1 ring-border">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+            <Card>
+                <CardHeader className="flex-row items-center gap-4 space-y-0">
+                    <Avatar className="h-16 w-16 rounded-lg">
                         <AvatarImage
                             src={`https://api.dicebear.com/7.x/notionists/svg?seed=${profile.username}`}
                             alt={profile.username}
                         />
-                        <AvatarFallback className="text-sm font-semibold bg-secondary rounded-md">
+                        <AvatarFallback className="rounded-lg text-base">
                             {profile.username.substring(0, 2).toUpperCase()}
                         </AvatarFallback>
                     </Avatar>
-                    <div className="space-y-1 min-w-0">
-                        <p className="text-[15px] font-semibold leading-none">{profile.username}</p>
-                        {profile.login_ip && (
-                            <p className="text-[12px] text-muted-foreground font-mono">
-                                {profile.login_ip}
-                            </p>
-                        )}
+                    <div className="min-w-0 space-y-1">
+                        <CardTitle className="truncate text-xl">{profile.username}</CardTitle>
+                        <CardDescription className="font-mono">
+                            {profile.login_ip || "—"}
+                        </CardDescription>
                     </div>
-                </div>
+                </CardHeader>
+            </Card>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+                <Card>
+                    <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+                        <CardDescription className="flex items-center gap-1.5">
+                            <Server className="h-3.5 w-3.5" />
+                            Servers
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-2xl font-bold">{servers?.length ?? 0}</div>
+                    </CardContent>
+                </Card>
+                <Card>
+                    <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+                        <CardDescription className="flex items-center gap-1.5">
+                            <Boxes className="h-3.5 w-3.5" />
+                            Groups
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-2xl font-bold">{serverGroups?.length ?? 0}</div>
+                    </CardContent>
+                </Card>
             </div>
 
-            {/* Stats */}
-            <div className="grid grid-cols-2 gap-3">
-                {[
-                    { label: "Servers", value: servers?.length ?? 0, icon: Server },
-                    { label: "Groups", value: serverGroups?.length ?? 0, icon: Boxes },
-                ].map(({ label, value, icon: Icon }) => (
-                    <div
-                        key={label}
-                        className="border border-border rounded-md bg-card px-5 py-4"
-                    >
-                        <div className="flex items-center gap-1.5 text-muted-foreground mb-2">
-                            <Icon className="h-3.5 w-3.5" />
-                            <span className="text-[11px] uppercase tracking-wider font-medium">
-                                {label}
-                            </span>
-                        </div>
-                        <p className="text-2xl font-bold tracking-tight">{value}</p>
-                    </div>
-                ))}
-            </div>
-
-            {/* Edit profile */}
-            <div className="border border-border rounded-md bg-card overflow-hidden">
-                <div className="px-5 py-4 border-b border-border">
-                    <h2 className="text-[13px] font-semibold">{t("UpdateProfile")}</h2>
-                </div>
-                <div className="px-5 py-5">
+            <Card>
+                <CardHeader>
+                    <CardTitle>{t("UpdateProfile")}</CardTitle>
+                    <CardDescription>Update account credentials</CardDescription>
+                </CardHeader>
+                <CardContent>
                     <ProfileCard className="w-full" />
-                </div>
-            </div>
+                </CardContent>
+            </Card>
 
-            {/* OAuth2 */}
             {providers.length > 0 && (
-                <div className="border border-border rounded-md bg-card overflow-hidden">
-                    <div className="px-5 py-4 border-b border-border">
-                        <h2 className="text-[13px] font-semibold">OAuth2 Bindings</h2>
-                    </div>
-                    <div className="divide-y divide-border">
-                        {providers.map((provider: string) => {
+                <Card>
+                    <CardHeader>
+                        <CardTitle>OAuth2 Bindings</CardTitle>
+                        <CardDescription>Connect external identity providers</CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-0">
+                        {providers.map((provider: string, index: number) => {
                             const bound = profile.oauth2_bind?.[provider.toLowerCase()]
                             return (
-                                <div
-                                    key={provider}
-                                    className="px-5 py-3.5 flex items-center justify-between"
-                                >
-                                    <div className="flex items-center gap-3">
-                                        <span className="text-[13px] font-medium">{provider}</span>
-                                        {bound && (
-                                            <span className="text-[11px] text-muted-foreground font-mono bg-secondary px-2 py-0.5 rounded">
-                                                {bound}
-                                            </span>
+                                <div key={provider}>
+                                    {index > 0 && <Separator className="my-3" />}
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div className="flex min-w-0 items-center gap-2">
+                                            <span className="text-sm font-medium">{provider}</span>
+                                            {bound && (
+                                                <Badge variant="secondary" className="font-mono">
+                                                    {bound}
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        {bound ? (
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => unbindO2(provider)}
+                                            >
+                                                Unbind
+                                            </Button>
+                                        ) : (
+                                            <Button size="sm" onClick={() => bindO2(provider)}>
+                                                Bind
+                                            </Button>
                                         )}
                                     </div>
-                                    {bound ? (
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            className="h-7 text-[12px] text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/5"
-                                            onClick={() => unbindO2(provider)}
-                                        >
-                                            Unbind
-                                        </Button>
-                                    ) : (
-                                        <Button
-                                            size="sm"
-                                            className="h-7 text-[12px]"
-                                            onClick={() => bindO2(provider)}
-                                        >
-                                            Bind
-                                        </Button>
-                                    )}
                                 </div>
                             )
                         })}
-                    </div>
-                </div>
+                    </CardContent>
+                </Card>
             )}
         </div>
     )

@@ -6,7 +6,7 @@ const Table = forwardRef<HTMLTableElement, HTMLAttributes<HTMLTableElement>>(
         <div className="relative w-full overflow-auto">
             <table
                 ref={ref}
-                className={cn("w-full caption-bottom text-[13px]", className)}
+                className={cn("w-full caption-bottom text-sm", className)}
                 {...props}
             />
         </div>
@@ -16,7 +16,7 @@ Table.displayName = "Table"
 
 const TableHeader = forwardRef<HTMLTableSectionElement, HTMLAttributes<HTMLTableSectionElement>>(
     ({ className, ...props }, ref) => (
-        <thead ref={ref} className={cn("[&_tr]:border-b border-border", className)} {...props} />
+        <thead ref={ref} className={cn("[&_tr]:border-b", className)} {...props} />
     ),
 )
 TableHeader.displayName = "TableHeader"
@@ -32,10 +32,7 @@ const TableFooter = forwardRef<HTMLTableSectionElement, HTMLAttributes<HTMLTable
     ({ className, ...props }, ref) => (
         <tfoot
             ref={ref}
-            className={cn(
-                "border-t border-border bg-muted/40 font-medium [&>tr]:last:border-b-0",
-                className,
-            )}
+            className={cn("border-t bg-muted/50 font-medium [&>tr]:last:border-b-0", className)}
             {...props}
         />
     ),
@@ -47,7 +44,7 @@ const TableRow = forwardRef<HTMLTableRowElement, HTMLAttributes<HTMLTableRowElem
         <tr
             ref={ref}
             className={cn(
-                "border-b border-border transition-colors duration-75 hover:bg-muted/40 data-[state=selected]:bg-muted",
+                "border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted",
                 className,
             )}
             {...props}
@@ -61,7 +58,7 @@ const TableHead = forwardRef<HTMLTableCellElement, ThHTMLAttributes<HTMLTableCel
         <th
             ref={ref}
             className={cn(
-                "h-9 px-3 text-left align-middle text-[11px] font-medium uppercase tracking-wider text-muted-foreground [&:has([role=checkbox])]:pr-0",
+                "h-10 px-2 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
                 className,
             )}
             {...props}
@@ -74,7 +71,10 @@ const TableCell = forwardRef<HTMLTableCellElement, TdHTMLAttributes<HTMLTableCel
     ({ className, ...props }, ref) => (
         <td
             ref={ref}
-            className={cn("h-10 px-3 align-middle text-[13px] [&:has([role=checkbox])]:pr-0", className)}
+            className={cn(
+                "p-2 align-middle [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+                className,
+            )}
             {...props}
         />
     ),
@@ -85,7 +85,7 @@ const TableCaption = forwardRef<HTMLTableCaptionElement, HTMLAttributes<HTMLTabl
     ({ className, ...props }, ref) => (
         <caption
             ref={ref}
-            className={cn("mt-3 text-[12px] text-muted-foreground", className)}
+            className={cn("mt-4 text-sm text-muted-foreground", className)}
             {...props}
         />
     ),
