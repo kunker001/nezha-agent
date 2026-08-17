@@ -16,7 +16,6 @@ import {
     DropdownMenuItem,
     DropdownMenuLabel,
     DropdownMenuSeparator,
-    DropdownMenuShortcut,
     DropdownMenuTrigger,
 } from "./ui/dropdown-menu"
 
@@ -33,9 +32,6 @@ export default function Header({ onMenuClick }: HeaderProps) {
     const location = useLocation()
     const [dropdownOpen, setDropdownOpen] = useState(false)
     const navigate = useNavigate()
-
-    // @ts-expect-error DisableAnimatedMan is a global variable
-    const disableAnimatedMan = window.DisableAnimatedMan as boolean
 
     const getPageTitle = () => {
         const path = location.pathname
@@ -60,91 +56,91 @@ export default function Header({ onMenuClick }: HeaderProps) {
     }
 
     return (
-        <header className="h-16 border-b border-border bg-card px-6 flex items-center justify-between shrink-0 select-none relative z-20">
+        <header className="h-14 border-b border-border bg-card px-5 flex items-center justify-between shrink-0 select-none relative z-20">
 
-
-            {/* Left Side: Mobile Menu Button & Title */}
+            {/* Left */}
             <div className="flex items-center gap-3">
                 <Button
                     variant="ghost"
                     size="icon"
-                    className="md:hidden -ml-2"
+                    className="md:hidden -ml-1 h-8 w-8"
                     onClick={onMenuClick}
                     aria-label="Open menu"
                 >
-                    <Menu className="h-5 w-5" />
+                    <Menu className="h-4 w-4" />
                 </Button>
                 <div className="flex items-center gap-2">
                     <span className="md:hidden">
-                        <img className="h-7 w-7" src="/dashboard/logo.svg" alt="logo" />
+                        <img className="h-5 w-5 opacity-80" src="/dashboard/logo.svg" alt="logo" />
                     </span>
-                    <h1 className="text-base font-semibold text-foreground tracking-tight">
+                    <h1 className="text-sm font-semibold text-foreground tracking-tight">
                         {getPageTitle()}
                     </h1>
                 </div>
             </div>
 
-            {/* Right Side: Overview, BackToHome, Theme Toggle, Profile */}
-            <div className="flex items-center gap-3">
+            {/* Right */}
+            <div className="flex items-center gap-2">
                 <Overview />
+                <ModeToggle />
 
-                <div className="flex items-center gap-2">
-                    <ModeToggle />
-
-                    {profile && (
-                        <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
-                            <DropdownMenuTrigger asChild>
-                                <Avatar className="h-8 w-8 cursor-pointer ring-2 ring-primary/20 hover:ring-primary/50 transition-all">
-                                    <AvatarImage
-                                        src={
-                                            "https://api.dicebear.com/7.x/notionists/svg?seed=" +
-                                            profile.username
-                                        }
-                                        alt={profile.username}
-                                    />
-                                    <AvatarFallback>{profile.username.substring(0, 2).toUpperCase()}</AvatarFallback>
-                                </Avatar>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52 mt-1">
-                                <DropdownMenuLabel className="break-all font-medium">
-                                    <div className="text-xs text-muted-foreground">{t("Username")}</div>
-                                    <div className="text-sm font-semibold text-foreground mt-0.5">{profile.username}</div>
-                                </DropdownMenuLabel>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuGroup>
+                {profile && (
+                    <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
+                        <DropdownMenuTrigger asChild>
+                            <Avatar className="h-7 w-7 cursor-pointer ring-1 ring-border hover:ring-foreground/30 transition-all duration-150">
+                                <AvatarImage
+                                    src={
+                                        "https://api.dicebear.com/7.x/notionists/svg?seed=" +
+                                        profile.username
+                                    }
+                                    alt={profile.username}
+                                />
+                                <AvatarFallback className="text-[10px] font-semibold bg-secondary text-foreground">
+                                    {profile.username.substring(0, 2).toUpperCase()}
+                                </AvatarFallback>
+                            </Avatar>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48 mt-1">
+                            <DropdownMenuLabel className="py-2">
+                                <div className="text-[10px] text-muted-foreground uppercase tracking-wider">{t("Username")}</div>
+                                <div className="text-sm font-semibold text-foreground mt-0.5 truncate">{profile.username}</div>
+                            </DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuGroup>
+                                <DropdownMenuItem
+                                    onClick={() => {
+                                        setDropdownOpen(false)
+                                        navigate("/dashboard/profile")
+                                    }}
+                                    className="cursor-pointer text-sm gap-2"
+                                >
+                                    <User2 className="h-3.5 w-3.5 text-muted-foreground" />
+                                    {t("Profile")}
+                                </DropdownMenuItem>
+                                {isAdmin && (
                                     <DropdownMenuItem
                                         onClick={() => {
                                             setDropdownOpen(false)
-                                            navigate("/dashboard/profile")
+                                            navigate("/dashboard/settings")
                                         }}
-                                        className="cursor-pointer"
+                                        className="cursor-pointer text-sm gap-2"
                                     >
-                                        <User2 className="mr-2 h-4 w-4 text-muted-foreground" />
-                                        {t("Profile")}
+                                        <Settings className="h-3.5 w-3.5 text-muted-foreground" />
+                                        {t("Settings")}
                                     </DropdownMenuItem>
-                                    {isAdmin && (
-                                        <DropdownMenuItem
-                                            onClick={() => {
-                                                setDropdownOpen(false)
-                                                navigate("/dashboard/settings")
-                                            }}
-                                            className="cursor-pointer"
-                                        >
-                                            <Settings className="mr-2 h-4 w-4 text-muted-foreground" />
-                                            {t("Settings")}
-                                        </DropdownMenuItem>
-                                    )}
-                                </DropdownMenuGroup>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem onClick={logout} className="cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10">
-                                    <LogOut className="mr-2 h-4 w-4" />
-                                    {t("Logout")}
-                                    <DropdownMenuShortcut className="text-[10px] opacity-60">⇧⌘Q</DropdownMenuShortcut>
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    )}
-                </div>
+                                )}
+                            </DropdownMenuGroup>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                onClick={logout}
+                                className="cursor-pointer text-sm gap-2 text-destructive focus:text-destructive focus:bg-destructive/8"
+                            >
+                                <LogOut className="h-3.5 w-3.5" />
+                                {t("Logout")}
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                )}
             </div>
         </header>
     )
@@ -177,24 +173,22 @@ function Overview() {
     }, 1000)
 
     return (
-        <section className="hidden md:flex items-center gap-4 text-sm font-medium border-r pr-4 border-border mr-1 h-8">
+        <section className="hidden md:flex items-center gap-3 text-xs border-r border-border pr-3 mr-1">
             {profile ? (
-                <div className="flex items-center gap-1.5">
-                    <span className="text-muted-foreground">👋 Hi,</span>
-                    <span className="font-semibold text-foreground">{profile.username}</span>
+                <span className="text-muted-foreground">
+                    {profile.username}
                     {profile.login_ip && (
-                        <span className="text-xs text-muted-foreground font-normal bg-secondary/80 px-2 py-0.5 rounded border border-border/30">
+                        <span className="ml-1.5 font-mono text-[10px] text-muted-foreground/60">
                             {profile.login_ip}
                         </span>
                     )}
-                </div>
+                </span>
             ) : (
-                <p className="text-sm font-semibold">{t("LoginFirst")}</p>
+                <span className="text-muted-foreground text-xs">{t("LoginFirst")}</span>
             )}
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="font-light">{t("CurrentTime")}:</span>
-                <span className="font-mono font-semibold text-foreground bg-secondary/40 px-2 py-1 rounded border border-border/20">{timeString}</span>
-            </div>
+            <span className="font-mono text-[11px] text-muted-foreground/70 tabular-nums">
+                {timeString}
+            </span>
         </section>
     )
 }

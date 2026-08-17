@@ -43,7 +43,7 @@ export default function Root() {
     if (isLoginPage) {
         return (
             <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-                <main className="h-screen w-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-slate-950 dark:to-blue-950">
+                <main className="h-screen w-screen flex items-center justify-center bg-background">
                     <Outlet />
                 </main>
                 <Toaster />
@@ -54,7 +54,7 @@ export default function Root() {
     if (isAIWorkspace) {
         return (
             <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-                <main className="h-screen w-screen overflow-hidden bg-muted/20 p-3 text-sm text-foreground md:p-5">
+                <main className="h-screen w-screen overflow-hidden bg-background p-3 text-sm text-foreground md:p-5">
                     <Outlet />
                 </main>
                 <Toaster />
@@ -65,17 +65,15 @@ export default function Root() {
     return (
         <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
             <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground text-sm">
-                {/* Desktop Sidebar (Left) */}
-                <Sidebar className="hidden md:flex md:w-64 shrink-0" />
+                {/* Desktop Sidebar */}
+                <Sidebar className="hidden md:flex md:w-56 shrink-0" />
 
-                {/* Main Content Area (Right) */}
+                {/* Main */}
                 <div className="flex flex-col flex-1 h-full min-w-0 overflow-hidden">
-                    {/* Header Top-Bar */}
                     <Header onMenuClick={() => setMobileOpen(true)} />
 
-                    {/* Content Area */}
                     <main
-                        className={`flex-1 bg-muted/20 px-4 py-6 md:px-8 ${
+                        className={`flex-1 px-6 py-5 md:px-8 ${
                             isTerminalPage ? "overflow-hidden" : "overflow-y-auto"
                         }`}
                     >
@@ -83,8 +81,8 @@ export default function Root() {
                             <Outlet />
                         </div>
                         {!isTerminalPage && (
-                            <footer className="mt-12 mb-6 text-foreground/40 font-light text-xs text-center">
-                                &copy; 2019-{new Date().getFullYear()} {t("nezha")}{" "}
+                            <footer className="mt-16 mb-4 text-muted-foreground/40 text-[11px] text-center">
+                                © 2019-{new Date().getFullYear()} {t("nezha")}{" "}
                                 {settingData?.version}
                             </footer>
                         )}
@@ -92,11 +90,11 @@ export default function Root() {
                 </div>
             </div>
 
-            {/* Mobile Drawer Navigation */}
+            {/* Mobile Drawer */}
             <Drawer open={mobileOpen} onOpenChange={setMobileOpen}>
                 <DrawerContent className="max-h-[85vh]">
-                    <DrawerHeader className="text-left border-b border-border pb-3 px-6">
-                        <DrawerTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <DrawerHeader className="text-left border-b border-border pb-3 px-5">
+                        <DrawerTitle className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             {t("NavigateTo")}
                         </DrawerTitle>
                     </DrawerHeader>

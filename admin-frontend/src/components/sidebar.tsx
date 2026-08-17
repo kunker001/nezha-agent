@@ -156,58 +156,52 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
                 className,
             )}
         >
-            {/* Sidebar Logo / Header */}
-            <div className="flex items-center gap-3 px-6 h-16 border-b border-border shrink-0">
+            {/* Logo */}
+            <div className="flex items-center gap-2.5 px-5 h-14 border-b border-border shrink-0">
                 <img
-                    className="h-8 w-8 transition-transform hover:rotate-12 duration-300"
+                    className="h-5 w-5 opacity-80"
                     src="/dashboard/logo.svg"
                     alt="logo"
                 />
-                <span className="font-bold text-base tracking-wider bg-gradient-to-r from-primary to-blue-500 bg-clip-text text-transparent">
+                <span className="font-semibold text-sm tracking-tight text-foreground">
                     {t("nezha")}
                 </span>
             </div>
 
-            {/* Sidebar Menu Links */}
-            <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6 scrollbar-thin">
+            {/* Nav */}
+            <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
                 {menuGroups.map((group, groupIdx) => (
-                    <div key={groupIdx} className="space-y-2">
-                        <h2 className="px-3 text-xs font-semibold text-muted-foreground/75 uppercase tracking-wider">
+                    <div key={groupIdx} className="space-y-0.5">
+                        <p className="px-2 mb-1.5 text-[10px] font-medium text-muted-foreground/60 uppercase tracking-widest">
                             {group.title}
-                        </h2>
-                        <ul className="space-y-1">
-                            {group.items.map((item, itemIdx) => {
-                                const Icon = item.icon
-                                return (
-                                    <li key={itemIdx}>
-                                        <Link
-                                            to={item.href}
-                                            onClick={onItemClick}
-                                            className={cn(
-                                                "group flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200 relative overflow-hidden",
-                                                item.active
-                                                    ? "bg-secondary text-primary font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                                                    : "text-muted-foreground hover:bg-secondary/40 hover:text-foreground",
-                                            )}
-                                        >
-                                            {/* Active state indicator line on the left */}
-                                            {item.active && (
-                                                <span className="absolute left-0 top-0 bottom-0 w-1 bg-primary rounded-r" />
-                                            )}
-                                            <Icon
-                                                className={cn(
-                                                    "h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110",
-                                                    item.active
-                                                        ? "text-primary"
-                                                        : "text-muted-foreground/70 group-hover:text-foreground",
-                                                )}
-                                            />
-                                            <span className="truncate">{item.label}</span>
-                                        </Link>
-                                    </li>
-                                )
-                            })}
-                        </ul>
+                        </p>
+                        {group.items.map((item, itemIdx) => {
+                            const Icon = item.icon
+                            return (
+                                <Link
+                                    key={itemIdx}
+                                    to={item.href}
+                                    onClick={onItemClick}
+                                    className={cn(
+                                        "flex items-center gap-2.5 px-2 py-1.5 rounded-md text-sm transition-colors duration-150",
+                                        item.active
+                                            ? "bg-secondary text-foreground font-medium"
+                                            : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+                                    )}
+                                >
+                                    <Icon
+                                        className={cn(
+                                            "h-4 w-4 shrink-0",
+                                            item.active
+                                                ? "text-foreground"
+                                                : "text-muted-foreground/70",
+                                        )}
+                                        strokeWidth={item.active ? 2 : 1.5}
+                                    />
+                                    <span className="truncate">{item.label}</span>
+                                </Link>
+                            )
+                        })}
                     </div>
                 ))}
             </div>
