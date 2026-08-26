@@ -36,6 +36,7 @@ const TerminalPage = lazy(() =>
 )
 const UserPage = lazy(() => import("./routes/user"))
 const WAFPage = lazy(() => import("./routes/waf"))
+const RejectedAgentDevicesPage = lazy(() => import("./routes/rejected-agent-devices"))
 
 const router = createBrowserRouter([
     {
@@ -160,6 +161,10 @@ const router = createBrowserRouter([
             {
                 path: "/dashboard/settings/waf",
                 element: <WAFPage />,
+            },
+            {
+                path: "/dashboard/settings/rejected-agent-devices",
+                element: <RejectedAgentDevicesPage />,
             },
             {
                 path: "/dashboard/settings/online-user",

@@ -148,7 +148,11 @@ func (a *authHandler) check(ctx context.Context) (uint64, error) {
 	singleton.UserLock.RLock()
 	userId, ok := singleton.AgentSecretToUserId[clientSecret]
 	if !ok {
+		userId, ok = singleton.ApprovedAgentSecretToUserID[model.AgentSecretFingerprint(clientSecret)]
+	}
+	if !ok {
 		singleton.UserLock.RUnlock()
+		singleton.RecordRejectedAgentDevice(clientUUID, clientSecret, ip)
 		model.BlockIP(singleton.DB, ip, model.WAFBlockReasonTypeAgentAuthFail, model.BlockIDgRPC)
 		return 0, status.Error(codes.Unauthenticated, "客户端认证失败")
 	}

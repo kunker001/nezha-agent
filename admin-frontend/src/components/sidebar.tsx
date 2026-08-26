@@ -72,6 +72,11 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
                       },
                       { href: "/dashboard/settings/waf", label: t("WAF"), icon: Shield },
                       {
+                          href: "/dashboard/settings/rejected-agent-devices",
+                          label: t("RejectedAgentDevices"),
+                          icon: Shield,
+                      },
+                      {
                           href: "/dashboard/settings/api-tokens",
                           label: t("ApiTokens"),
                           icon: Key,

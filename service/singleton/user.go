@@ -10,8 +10,9 @@ import (
 )
 
 var (
-	UserInfoMap         map[uint64]model.UserInfo
-	AgentSecretToUserId map[string]uint64
+	UserInfoMap                 map[uint64]model.UserInfo
+	AgentSecretToUserId         map[string]uint64
+	ApprovedAgentSecretToUserID map[string]uint64
 
 	UserLock sync.RWMutex
 )
@@ -19,6 +20,7 @@ var (
 func initUser() {
 	UserInfoMap = make(map[uint64]model.UserInfo)
 	AgentSecretToUserId = make(map[string]uint64)
+	ApprovedAgentSecretToUserID = make(map[string]uint64)
 
 	var users []model.User
 	DB.Find(&users)
@@ -45,8 +47,26 @@ func initUser() {
 		}
 		AgentSecretToUserId[u.AgentSecret] = u.ID
 	}
+	var approved []model.RejectedAgentDevice
+	if err := DB.Where("status = ?", model.RejectedAgentApproved).Find(&approved).Error; err == nil {
+		for _, device := range approved {
+			ApprovedAgentSecretToUserID[device.SecretHash] = device.ApprovedUserID
+		}
+	}
 
 	model.ServerOwnerLookup = lookupServerOwner
+}
+
+func OnRejectedAgentDeviceUpdate(device *model.RejectedAgentDevice, userID uint64) {
+	if device == nil {
+		return
+	}
+	UserLock.Lock()
+	defer UserLock.Unlock()
+	if ApprovedAgentSecretToUserID == nil {
+		ApprovedAgentSecretToUserID = make(map[string]uint64)
+	}
+	ApprovedAgentSecretToUserID[device.SecretHash] = userID
 }
 
 // lookupServerOwner resolves Server.UserID into a display-ready owner
