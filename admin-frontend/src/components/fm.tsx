@@ -490,7 +490,29 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({ 
                 if (arraysEqual(identifier, FMIdentifier.error)) {
                     const errBytes = e.data.slice(4)
                     const errMsg = new TextDecoder("utf-8").decode(errBytes)
-                    throw new Error(errMsg)
+                    // NERR is an agent-side error. Keep the original message so
+                    // empty files and path errors are not disguised as a generic UI failure.
+                    firstChunk.current = true
+                    handleReady.current = false
+                    if (errMsg === "requested file is empty" && editTargetRef.current) {
+                        const emptyFileName = editTargetRef.current
+                        editTargetRef.current = null
+                        setLoadingFile(false)
+                        setEditingFile({
+                            name: emptyFileName,
+                            content: "",
+                            originalContent: "",
+                        })
+                        return
+                    }
+                    editTargetRef.current = null
+                    setLoadingFile(false)
+                    setdOpen(false)
+                    setuOpen(false)
+                    toast("FM" + " " + tRef.current("Error"), {
+                        description: errMsg || tRef.current("Results.UnExpectedError"),
+                    })
+                    return
                 }
                 if (firstChunk.current) {
                     if (arraysEqual(identifier, FMIdentifier.file)) {
@@ -546,6 +568,8 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({ 
     }, [currentPath, listFile])
 
     const downloadFile = (basename: string) => {
+        firstChunk.current = true
+        handleReady.current = false
         currentBasename.current = basename
         const prefix = new Int8Array([FMOpcode.Download])
         const filePathMessage = new TextEncoder().encode(formatPath(`${currentPath}/${basename}`))
