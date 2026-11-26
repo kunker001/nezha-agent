@@ -7,6 +7,7 @@ import {
     Boxes,
     Clock,
     Key,
+    Radar,
     Rocket,
     Server,
     Settings,
@@ -40,6 +41,7 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
                 { href: "/dashboard/service", label: t("Service"), icon: Activity },
                 { href: "/dashboard/cron", label: t("Task"), icon: Clock },
                 { href: "/dashboard/deploy", label: t("ServiceDeployment"), icon: Rocket },
+                { href: "/dashboard/capture", label: t("PacketCapture"), icon: Radar },
             ],
         },
         {

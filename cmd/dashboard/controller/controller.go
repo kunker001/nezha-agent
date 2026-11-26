@@ -161,6 +161,15 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.GET("/terminal/sessions", restScopeMiddleware(model.ScopeServerExec), commonHandler(listTerminalSessions))
 	auth.DELETE("/terminal/session/:id", restScopeMiddleware(model.ScopeServerExec), commonHandler(deleteTerminalSession))
 	auth.GET("/ws/terminal/:id", restScopeMiddleware(model.ScopeServerExec), commonHandler(terminalStream))
+	auth.GET("/capture/packages", restScopeMiddleware(model.ScopeServerExec), commonHandler(listCapturePackages))
+	auth.GET("/capture/env/:id", restScopeMiddleware(model.ScopeServerExec), commonHandler(detectCaptureEnv))
+	auth.POST("/capture/install/:id", restScopeMiddleware(model.ScopeServerExec), commonHandler(installCaptureTcpdump))
+	auth.POST("/capture/start", restScopeMiddleware(model.ScopeServerExec), commonHandler(startCapture))
+	auth.POST("/capture/session/:id/stop", restScopeMiddleware(model.ScopeServerExec), commonHandler(stopCaptureSession))
+	auth.POST("/capture/session/:id/clear", restScopeMiddleware(model.ScopeServerExec), commonHandler(clearCaptureSession))
+	auth.GET("/capture/session/:id/packet/:no", restScopeMiddleware(model.ScopeServerExec), commonHandler(getCapturePacketDetail))
+	auth.GET("/capture/session/:id/export", restScopeMiddleware(model.ScopeServerExec), commonHandler(exportCapturePcap))
+	auth.GET("/ws/capture/:id", restScopeMiddleware(model.ScopeServerExec), commonHandler(captureStream))
 	auth.POST("/file", restScopeAllOf(model.ScopeServerRead, model.ScopeServerWrite, model.ScopeServerDelete), commonHandler(createFM))
 	auth.GET("/ws/file/:id", restScopeAllOf(model.ScopeServerRead, model.ScopeServerWrite, model.ScopeServerDelete), commonHandler(fmStream))
 	auth.GET("/server", restScopeMiddleware(model.ScopeInventoryRead), listHandler(listServer))
@@ -523,6 +532,7 @@ func fallbackToFrontend(frontendDist fs.FS) func(*gin.Context) {
 		regexp.MustCompile(`^/dashboard/service$`),
 		regexp.MustCompile(`^/dashboard/cron$`),
 		regexp.MustCompile(`^/dashboard/deploy$`),
+		regexp.MustCompile(`^/dashboard/capture$`),
 		regexp.MustCompile(`^/dashboard/notification$`),
 		regexp.MustCompile(`^/dashboard/alert-rule$`),
 		regexp.MustCompile(`^/dashboard/ddns$`),

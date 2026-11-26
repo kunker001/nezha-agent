@@ -19,6 +19,7 @@ import ServerPage from "./routes/server"
 const AlertRulePage = lazy(() => import("./routes/alert-rule"))
 const AIPage = lazy(() => import("./routes/ai"))
 const ApiTokensPage = lazy(() => import("./routes/api-tokens"))
+const CapturePage = lazy(() => import("./routes/capture"))
 const ConnectivityLogPage = lazy(() => import("./routes/connectivity-log"))
 const CronPage = lazy(() => import("./routes/cron"))
 const DeployPage = lazy(() => import("./routes/deploy"))
@@ -123,6 +124,14 @@ const router = createBrowserRouter([
                 element: (
                     <ServerProvider withServer>
                         <DeployPage />
+                    </ServerProvider>
+                ),
+            },
+            {
+                path: "/dashboard/capture",
+                element: (
+                    <ServerProvider withServer>
+                        <CapturePage />
                     </ServerProvider>
                 ),
             },

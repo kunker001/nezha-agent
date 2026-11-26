@@ -31,8 +31,10 @@ import { isServerOnline, sortServersOnlineFirst } from "@/lib/server-status"
 import { joinIP } from "@/lib/utils"
 import { ModelServerTaskResponse, ModelServer as Server } from "@/types"
 import { ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table"
+import { Radar } from "lucide-react"
 import { useEffect, useMemo } from "react"
 import { useTranslation } from "react-i18next"
+import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import useSWR from "swr"
 
@@ -225,6 +227,12 @@ export default function ServerPage() {
                                     </DropdownMenuItem>
                                     <DropdownMenuItem asChild>
                                         <AIOpsTerminalButton id={s.id} menuItem />
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <Link to={`/dashboard/capture?serverId=${s.id}`}>
+                                            <Radar className="h-4 w-4" />
+                                            {t("PacketCapture")}
+                                        </Link>
                                     </DropdownMenuItem>
                                     <DropdownMenuItem asChild>
                                         <ServerConfigCard sid={s.id} variant="ghost" menuItem />
