@@ -2,7 +2,12 @@ import { createTerminal } from "@/api/terminal"
 import { ModelCreateTerminalResponse } from "@/types"
 import { useEffect, useState } from "react"
 
-export default function useTerminal(serverId?: number, refreshKey = 0) {
+export default function useTerminal(
+    serverId?: number,
+    refreshKey = 0,
+    forceNew = false,
+    sessionId?: string,
+) {
     const [terminal, setTerminal] = useState<ModelCreateTerminalResponse | null>(null)
 
     useEffect(() => {
@@ -12,7 +17,7 @@ export default function useTerminal(serverId?: number, refreshKey = 0) {
         }
         setTerminal(null)
         let cancelled = false
-        createTerminal(serverId)
+        createTerminal(serverId, forceNew, sessionId)
             .then((response) => {
                 if (!cancelled) setTerminal(response)
             })
@@ -22,7 +27,7 @@ export default function useTerminal(serverId?: number, refreshKey = 0) {
         return () => {
             cancelled = true
         }
-    }, [refreshKey, serverId])
+    }, [refreshKey, serverId, forceNew, sessionId])
 
     return terminal
 }

@@ -75,6 +75,9 @@ foreach ($script in $scripts) {
     Copy-Item (Join-Path $repoRoot "script/$script") (Join-Path $stageDir $script)
 }
 Copy-Item (Join-Path $repoRoot "script/dashboard-data.README") (Join-Path $stageDir "data/README")
+$staticDir = Join-Path $stageDir "data/static"
+New-Item -ItemType Directory -Force -Path $staticDir | Out-Null
+Copy-Item (Join-Path $repoRoot "data/static/*") $staticDir -Recurse -Force
 
 Push-Location (Split-Path $stageRoot)
 try {

@@ -1,11 +1,14 @@
+
 import { render, screen } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 vi.mock("sonner", () => ({ toast: () => undefined }))
 
+let mockTerminalResponse: any = null
+
 vi.mock("@/hooks/useTerminal", () => ({
-    default: () => null,
+    default: () => mockTerminalResponse,
 }))
 
 vi.mock("@/api/fm", () => ({
@@ -202,7 +205,7 @@ test("TerminalPage lets the terminal area shrink inside the dashboard viewport",
         </MemoryRouter>,
     )
 
-    const page = screen.getByRole("heading", { name: "Terminal (1)" }).parentElement?.parentElement
+    const page = screen.getByRole("heading", { name: "Terminal (1)" }).parentElement?.parentElement?.parentElement
     expect(page?.className).toContain("h-full")
     expect(page?.className).toContain("min-h-0")
     expect(page?.className).toContain("flex-col")
@@ -211,4 +214,25 @@ test("TerminalPage lets the terminal area shrink inside the dashboard viewport",
     expect(workArea?.className).toContain("flex-1")
     expect(workArea?.className).toContain("min-h-0")
     expect(workArea?.className).not.toContain("min-h-[500px]")
+})
+
+test("TerminalPage displays server name when available", async () => {
+    mockTerminalResponse = {
+        session_id: "test-session-12345678",
+        server_id: 1,
+        server_name: "Production-Server-01",
+    }
+
+    const { TerminalPage } = await import("../components/terminal")
+
+    render(
+        <MemoryRouter initialEntries={["/dashboard/terminal/1"]}>
+            <Routes>
+                <Route path="/dashboard/terminal/:id" element={<TerminalPage />} />
+            </Routes>
+        </MemoryRouter>,
+    )
+
+    expect(screen.getByRole("heading", { name: "Production-Server-01 (1)" })).toBeDefined()
+    expect(screen.getByText("Session: test-ses")).toBeDefined()
 })

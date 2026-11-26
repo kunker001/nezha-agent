@@ -69,6 +69,8 @@ type ConfigDashboard struct {
 
 	ReservedHosts string `koanf:"reserved_hosts" json:"reserved_hosts,omitempty"`
 
+	ForceAuth bool `koanf:"force_auth" json:"force_auth,omitempty"` // 强制要求认证
+
 	// IP变更提醒
 	EnableIPChangeNotification  bool   `koanf:"enable_ip_change_notification" json:"enable_ip_change_notification,omitempty"`
 	IPChangeNotificationGroupID uint64 `koanf:"ip_change_notification_group_id" json:"ip_change_notification_group_id"`

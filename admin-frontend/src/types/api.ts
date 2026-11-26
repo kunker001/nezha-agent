@@ -248,6 +248,23 @@ export interface ModelCreateTerminalResponse {
     session_id: string
 }
 
+export interface ModelTerminalSession {
+    id: string
+    server_id: number
+    server_name: string
+    user_id: number
+    created_at: number
+    last_active: number
+    is_connected: boolean
+    idle_seconds: number
+}
+
+export interface ModelTerminalForm {
+    server_id: number
+    force_new?: boolean
+    session_id?: string
+}
+
 export interface ModelCron {
     command: string
     /** 计划任务覆盖范围 (0:仅覆盖特定服务器 1:仅忽略特定服务器 2:由触发该计划任务的服务器执行) */
@@ -756,6 +773,7 @@ export interface ModelSetting {
     site_name: string
     /** 用于前端判断生成的安装命令是否启用 TLS */
     tls: boolean
+    force_auth?: boolean
     user_template: string
     /** 前端真实IP */
     web_real_ip_header: string
@@ -772,6 +790,7 @@ export interface ModelSettingForm {
     enable_plain_ip_in_notification?: boolean
     enable_mcp?: boolean
     enable_ai_ops?: boolean
+    force_auth?: boolean
     ignored_ip_notification?: string
     install_host?: string
     dashboard_host?: string

@@ -147,17 +147,16 @@ install() {
         exit 1
     fi
 
-    if [ -f "${NZ_AGENT_PATH}/nezha-agent" ]; then
-        info "Existing installation found, cleaning up old service and configuration..."
-        uninstall
-    fi
-
     sudo mkdir -p $NZ_AGENT_PATH
 
     sudo unzip -qo /tmp/nezha-agent_${os}_${os_arch}.zip -d $NZ_AGENT_PATH &&
         sudo rm -rf /tmp/nezha-agent_${os}_${os_arch}.zip
 
     path="$NZ_AGENT_PATH/config.yml"
+    if [ -f "$path" ]; then
+        random=$(LC_ALL=C tr -dc a-z0-9 </dev/urandom | head -c 5)
+        path=$(printf "%s" "$NZ_AGENT_PATH/config-$random.yml")
+    fi
 
     env="NZ_UUID=$NZ_UUID NZ_SERVER=$NZ_SERVER NZ_CLIENT_SECRET=$NZ_CLIENT_SECRET NZ_TLS=$NZ_TLS NZ_DISABLE_AUTO_UPDATE=$NZ_DISABLE_AUTO_UPDATE NZ_DISABLE_FORCE_UPDATE=$DISABLE_FORCE_UPDATE NZ_DISABLE_COMMAND_EXECUTE=$NZ_DISABLE_COMMAND_EXECUTE NZ_SKIP_CONNECTION_COUNT=$NZ_SKIP_CONNECTION_COUNT"
 

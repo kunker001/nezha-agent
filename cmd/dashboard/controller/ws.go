@@ -223,6 +223,9 @@ func patStreamContext(c *gin.Context) (model.APITokenAccessor, string) {
 //
 // viewerUserID == 0 represents an unauthenticated guest.
 func filterServersForViewer(servers []*model.Server, viewerUserID uint64, viewerIsAdmin bool, withPublicNote bool, pat model.APITokenAccessor) []model.StreamServer {
+	if singleton.Conf.ForceAuth && viewerUserID == 0 && !viewerIsAdmin && pat == nil {
+		return []model.StreamServer{}
+	}
 	out := make([]model.StreamServer, 0, len(servers))
 	for _, server := range servers {
 		if pat != nil && !pat.CanAccessServer(server.ID) {

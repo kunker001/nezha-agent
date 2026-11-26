@@ -53,6 +53,7 @@ const settingFormSchema = z.object({
     agent_real_ip_header: asOptionalField(z.string()),
 
     tls: asOptionalField(z.boolean()),
+    force_auth: asOptionalField(z.boolean()),
     enable_ip_change_notification: asOptionalField(z.boolean()),
     enable_plain_ip_in_notification: asOptionalField(z.boolean()),
     enable_mcp: asOptionalField(z.boolean()),
@@ -575,6 +576,26 @@ export default function SettingsPage() {
                                             />
                                             <Label className="text-sm">
                                                 {t("EnableAIOps")}
+                                            </Label>
+                                        </div>
+                                    </FormControl>
+                                    <FormMessage />
+                                </FormItem>
+                            )}
+                        />
+                        <FormField
+                            control={form.control}
+                            name="force_auth"
+                            render={({ field }) => (
+                                <FormItem className="flex items-center space-x-2">
+                                    <FormControl>
+                                        <div className="flex items-center gap-2">
+                                            <Checkbox
+                                                checked={field.value}
+                                                onCheckedChange={field.onChange}
+                                            />
+                                            <Label className="text-sm">
+                                                {t("ForceAuth")}
                                             </Label>
                                         </div>
                                     </FormControl>

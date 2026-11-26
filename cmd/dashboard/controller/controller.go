@@ -90,7 +90,13 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	// optional 路由：ForceAuth=true 走严格 PAT-or-JWT；ForceAuth=false 走
 	// PAT-or-FallbackJWT，保证两种模式下 PAT 都会被解析，restScopeMiddleware
 	// 才能按 scope 真实收口（否则匿名 PAT 请求会被当 guest，scope 失效）。
-	optionalAuthMw := utils.IfOr(singleton.Conf.ForceAuth, authMw, patOrFallbackAuthMiddleware(patMw, fallbackAuthMw))
+	optionalAuthMw := func(c *gin.Context) {
+		if singleton.Conf.ForceAuth {
+			authMw(c)
+		} else {
+			patOrFallbackAuthMiddleware(patMw, fallbackAuthMw)(c)
+		}
+	}
 
 	optionalAuth := api.Group("", optionalAuthMw)
 	optionalAuth.GET("/ws/server", restScopeMiddleware(model.ScopeInventoryRead), commonHandler(serverStream))
@@ -123,6 +129,8 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	//   - nezha:server:*    —— 对已知 server 的运行态操作（exec、文件读写、编辑配置、
 	//     force-update、batch-move）。
 	auth.POST("/terminal", restScopeMiddleware(model.ScopeServerExec), commonHandler(createTerminal))
+	auth.GET("/terminal/sessions", restScopeMiddleware(model.ScopeServerExec), commonHandler(listTerminalSessions))
+	auth.DELETE("/terminal/session/:id", restScopeMiddleware(model.ScopeServerExec), commonHandler(deleteTerminalSession))
 	auth.GET("/ws/terminal/:id", restScopeMiddleware(model.ScopeServerExec), commonHandler(terminalStream))
 	auth.POST("/file", restScopeAllOf(model.ScopeServerRead, model.ScopeServerWrite, model.ScopeServerDelete), commonHandler(createFM))
 	auth.GET("/ws/file/:id", restScopeAllOf(model.ScopeServerRead, model.ScopeServerWrite, model.ScopeServerDelete), commonHandler(fmStream))

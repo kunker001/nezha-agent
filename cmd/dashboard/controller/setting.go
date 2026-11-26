@@ -110,6 +110,7 @@ func updateConfig(c *gin.Context) (any, error) {
 	singleton.Conf.WebRealIPHeader = sf.WebRealIPHeader
 	singleton.Conf.AgentRealIPHeader = sf.AgentRealIPHeader
 	singleton.Conf.AgentTLS = sf.AgentTLS
+	singleton.Conf.ForceAuth = sf.ForceAuth
 	singleton.Conf.UserTemplate = sf.UserTemplate
 	mcpWasEnabled := singleton.Conf.MCPEnabled()
 	mcpNext := resolveSettingEnableMCP(sf.EnableMCP, mcpWasEnabled)
