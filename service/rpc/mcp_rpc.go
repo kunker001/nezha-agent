@@ -49,8 +49,13 @@ var disarmedKillSwitch = func() bool { return false }
 // testKillSwitchAfterUpfrontCheck, when non-nil, runs inside CallAgent between
 // the upfront kill-switch check and the inflight registration. Production
 // leaves it nil; tests use it to drive the registration-after-sweep race
-// deterministically. Guarded by the same atomic.Pointer for race-freedom.
-var testKillSwitchAfterUpfrontCheck func()
+// deterministically.
+var testKillSwitchAfterUpfrontCheck atomic.Pointer[func()]
+
+var (
+	testMCPResultBeforeCancellationCheck atomic.Pointer[func()]
+	testMCPResultAfterCancellationCheck  atomic.Pointer[func()]
+)
 
 // SetMCPKillSwitchObserver installs the kill-switch probe the dashboard
 // owns. Idempotent; the dashboard wires it at startup. Passing nil
@@ -71,6 +76,17 @@ func mcpKillSwitchObserver() func() bool {
 	return disarmedKillSwitch
 }
 
+// maxMCPTaskDataBytes keeps an MCP Task below the 4 MiB gRPC message limit
+// (grpc-go's default receive limit). json.Marshal can grow the params up to
+// six-fold (HTML and control character escapes), and a peer with that limit
+// fails its whole task stream on a larger message instead of answering it, so
+// such a Task is never sent.
+const maxMCPTaskDataBytes = 4*1024*1024 - 64*1024
+
+// ErrMCPTaskTooLarge is returned by CallAgent when the encoded params exceed
+// maxMCPTaskDataBytes.
+var ErrMCPTaskTooLarge = errors.New("arguments too large to send to the agent")
+
 // allocateMCPTaskID 分配下一个 MCP 用的 task ID。
 // 取 1<<32 起步以与可能存在的 cron/transfer 等已有 ID 空间错开（cron.id 由
 // DB 自增，常量级，不会触及 1<<32）。
@@ -90,6 +106,8 @@ func allocateMCPTaskID() uint64 {
 //   - 超时 → ctx.Err 或 ErrAgentTimeout
 //   - agent 回包 successful=false → 把 result.Data 当错误字符串返回
 //   - CancelAllMCPInflight 期间被中断 → ErrMCPDisabled
+//   - 等待回包期间 server 被转移，或调用方已失去控制权 → 控制权校验错误（回包丢弃）
+//   - 编码后的 params 超过 maxMCPTaskDataBytes → ErrMCPTaskTooLarge（不下发）
 //   - 任何 send 失败、序列化失败 → 原始 error
 //
 // 返回的 raw JSON 是 agent 端 TaskResult.Data 的原文。
@@ -111,6 +129,14 @@ func CallAgentForDeploy(ctx context.Context, serverID uint64, taskType uint64, p
 }
 
 func callAgent(ctx context.Context, serverID uint64, taskType uint64, params any, timeout time.Duration, bypassMCPKillSwitch bool) (json.RawMessage, error) {
+	releaseControl, controlErr := singleton.BeginServerControlFromContext(ctx, serverID)
+	if controlErr != nil {
+		return nil, controlErr
+	}
+	// Bind the call to the ownership generation it was admitted under. The owner
+	// check alone misses an admin caller and a server moved away and back.
+	ctx = singleton.WithServerControlEpoch(ctx, singleton.ServerControlEpoch(serverID))
+	releaseControl()
 	if !model.IsMCPRPCResult(taskType) {
 		return nil, errors.New("CallAgent: task type is not registered as MCP RPC")
 	}
@@ -132,6 +158,9 @@ func callAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 	if err != nil {
 		return nil, err
 	}
+	if len(body) > maxMCPTaskDataBytes {
+		return nil, ErrMCPTaskTooLarge
+	}
 
 	taskID := allocateMCPTaskID()
 	resultCh := make(chan *pb.TaskResult, 1)
@@ -144,8 +173,8 @@ func callAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 		bypassMCPKillSwitch: bypassMCPKillSwitch,
 	}
 
-	if hook := testKillSwitchAfterUpfrontCheck; hook != nil {
-		hook()
+	if hook := testKillSwitchAfterUpfrontCheck.Load(); hook != nil {
+		(*hook)()
 	}
 
 	mcpInflight.Store(taskID, entry)
@@ -161,16 +190,25 @@ func callAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 		return nil, ErrMCPDisabled
 	}
 
-	if err := server.SendTask(&pb.Task{
+	// A reply can follow a transfer failure on the same receiver. Holding the
+	// control lease while waiting would block that receiver in rollback. Recheck
+	// admission inside Send so timeout cleanup still protects the actual send.
+	if err := server.SendTaskGuarded(&pb.Task{
 		Id:   taskID,
 		Type: taskType,
 		Data: string(body),
+	}, func() (func(), error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return singleton.BeginServerControlFromContext(ctx, serverID)
 	}); err != nil {
 		if errors.Is(err, model.ErrTaskStreamOffline) {
 			return nil, ErrAgentOffline
 		}
 		return nil, err
 	}
+	notifyMCPTaskDispatched(serverID, taskID, taskType)
 
 	waitCtx := ctx
 	var cancel context.CancelFunc
@@ -181,6 +219,9 @@ func callAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 
 	select {
 	case res := <-resultCh:
+		if hook := testMCPResultBeforeCancellationCheck.Load(); hook != nil {
+			(*hook)()
+		}
 		// Cancel must beat a late agent reply: Go select picks a random
 		// ready case, so if CancelAllMCPInflight closed cancelCh after the
 		// agent already filled resultCh we could still surface success.
@@ -188,8 +229,20 @@ func callAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 		// contract documented above ("CancelAllMCPInflight 期间被中断 →
 		// ErrMCPDisabled") and what TestUpdateConfig_DisablingMCPInvokesKillSwitch
 		// expects.
-		if entry.cancelled.Load() {
+		if !entry.claimResult() {
 			return nil, ErrMCPDisabled
+		}
+		// No lease is held while waiting, and the reporter check only knows the
+		// server ID, which a transfer keeps. Admit the caller again, or the next
+		// owner's agent session could complete a call sent under the previous one.
+		releaseControl, controlErr = singleton.BeginServerControlFromContext(ctx, serverID)
+		if controlErr != nil {
+			return nil, controlErr
+		}
+		releaseControl()
+		notifyMCPTaskResultAccepted(entry.serverID, res.GetId(), res.GetType())
+		if hook := testMCPResultAfterCancellationCheck.Load(); hook != nil {
+			(*hook)()
 		}
 		if res == nil {
 			return nil, errors.New("agent returned nil result")
@@ -219,19 +272,38 @@ func callAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 // purely by attacker-controlled TaskResult.Id (same bug class as commit
 // 02129f1 in the cron path).
 //
-// cancelled flips to true the instant CancelAllMCPInflight observes the
-// entry. Every code path that could complete the call — the CallAgent
-// select on resultCh, deliverMCPResult, deliverMCPResultFromReporter —
-// MUST consult it before treating an agent reply as authoritative, otherwise
-// a TaskResult delivered concurrently with the kill switch can win Go's
-// random select tiebreak and surface success after EnableMCP=false.
+// cancelled flips to true when CancelAllMCPInflight wins the entry lock before
+// the result is claimed. Every code path that could complete the call — the
+// CallAgent select on resultCh, deliverMCPResult, deliverMCPResultFromReporter
+// — MUST consult it before treating an agent reply as authoritative.
 type mcpInflightEntry struct {
 	serverID            uint64
 	result              chan *pb.TaskResult
 	cancel              chan struct{}
 	cancelled           *atomic.Bool
 	bypassMCPKillSwitch bool
+	mu                  sync.Mutex
+	claimed             bool
 	closeOnce           sync.Once
+}
+
+func (e *mcpInflightEntry) claimResult() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.cancelled.Load() {
+		return false
+	}
+	e.claimed = true
+	return true
+}
+
+func (e *mcpInflightEntry) cancelCall() {
+	e.mu.Lock()
+	if !e.claimed {
+		e.cancelled.Store(true)
+	}
+	e.mu.Unlock()
+	e.closeCancel()
 }
 
 // closeCancel closes the entry's cancel channel exactly once. Concurrent
@@ -265,10 +337,7 @@ func CancelAllMCPInflight() int {
 		if entry.bypassMCPKillSwitch {
 			return true
 		}
-		if entry.cancelled != nil {
-			entry.cancelled.Store(true)
-		}
-		entry.closeCancel()
+		entry.cancelCall()
 		mcpInflight.Delete(key)
 		cancelled++
 		return true
@@ -322,7 +391,9 @@ func deliverMCPResult(res *pb.TaskResult) {
 	if !ok {
 		return
 	}
-	if entry.cancelled != nil && entry.cancelled.Load() {
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.cancelled.Load() {
 		return
 	}
 	select {
@@ -357,7 +428,9 @@ func deliverMCPResultFromReporter(res *pb.TaskResult, reporterID uint64) {
 			res.GetId(), entry.serverID, reporterID)
 		return
 	}
-	if entry.cancelled != nil && entry.cancelled.Load() {
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.cancelled.Load() {
 		return
 	}
 	select {

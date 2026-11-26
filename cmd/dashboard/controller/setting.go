@@ -2,6 +2,7 @@ package controller
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 
@@ -29,18 +30,19 @@ func listConfig(c *gin.Context) (*model.SettingResponse, error) {
 		isAdmin = user.Role.IsAdmin()
 	}
 
-	config := *singleton.Conf
+	config := singleton.Conf.SettingsSnapshot()
 	config.Language = strings.ReplaceAll(config.Language, "_", "-")
 
 	conf := model.SettingResponse{
 		Config: model.Setting{
+			NATMemberDomains:               config.NATMemberDomains,
 			ConfigForGuests:                config.ConfigForGuests,
 			ConfigDashboard:                config.ConfigDashboard,
 			IgnoredIPNotificationServerIDs: config.IgnoredIPNotificationServerIDs,
 			Oauth2Providers:                config.Oauth2Providers,
 		},
 		Version:           singleton.Version,
-		FrontendTemplates: singleton.FrontendTemplates,
+		FrontendTemplates: singleton.Conf.AvailableFrontendTemplates(),
 		TSDBEnabled:       singleton.TSDBEnabled(),
 	}
 
@@ -48,8 +50,9 @@ func listConfig(c *gin.Context) (*model.SettingResponse, error) {
 		configForGuests := config.ConfigForGuests
 		var configDashboard model.ConfigDashboard
 		if authorized {
-			configDashboard.AgentTLS = singleton.Conf.AgentTLS
-			configDashboard.InstallHost = singleton.Conf.InstallHost
+			configDashboard.AgentTLS = config.AgentTLS
+			// Reuse the committed snapshot instead of racing host persistence/rollback.
+			configDashboard.InstallHost = config.InstallHost
 		}
 		conf = model.SettingResponse{
 			Config: model.Setting{
@@ -81,7 +84,7 @@ func updateConfig(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	var userTemplateValid bool
-	for _, v := range singleton.FrontendTemplates {
+	for _, v := range singleton.Conf.AvailableFrontendTemplates() {
 		if !userTemplateValid && v.Path == sf.UserTemplate && !v.IsAdmin {
 			userTemplateValid = true
 		}
@@ -92,46 +95,64 @@ func updateConfig(c *gin.Context) (any, error) {
 	if !userTemplateValid {
 		return nil, errors.New("invalid user template")
 	}
+	// 全部输入校验必须先于任何对 singleton.Conf 的写入：任一字段非法都应
+	// 整体拒绝，避免"请求以错误收场、先处理的字段却已生效"的半提交状态
+	if sf.OnlineStatsDays != nil &&
+		(*sf.OnlineStatsDays < model.MinOnlineStatsDays || *sf.OnlineStatsDays > model.MaxOnlineStatsDays) {
+		return nil, fmt.Errorf("online_stats_days must be between %d and %d", model.MinOnlineStatsDays, model.MaxOnlineStatsDays)
+	}
 
-	singleton.Conf.Language = strings.ReplaceAll(sf.Language, "-", "_")
+	domains, err := singleton.ValidateNATMemberDomains(sf.NATMemberDomains, sf.DashboardHost, sf.InstallHost, sf.ReservedHosts, singleton.Conf.ListenHost)
+	if err != nil {
+		return nil, err
+	}
+	sf.NATMemberDomains = domains
 
-	singleton.Conf.EnableIPChangeNotification = sf.EnableIPChangeNotification
-	singleton.Conf.EnablePlainIPInNotification = sf.EnablePlainIPInNotification
-	singleton.Conf.Cover = sf.Cover
-	singleton.Conf.InstallHost = sf.InstallHost
-	singleton.Conf.DashboardHost = sf.DashboardHost
-	singleton.Conf.ReservedHosts = sf.ReservedHosts
-	singleton.Conf.IgnoredIPNotification = sf.IgnoredIPNotification
-	singleton.Conf.IPChangeNotificationGroupID = sf.IPChangeNotificationGroupID
-	singleton.Conf.SiteName = sf.SiteName
-	singleton.Conf.DNSServers = sf.DNSServers
-	singleton.Conf.CustomCode = sf.CustomCode
-	singleton.Conf.CustomCodeDashboard = sf.CustomCodeDashboard
-	singleton.Conf.WebRealIPHeader = sf.WebRealIPHeader
-	singleton.Conf.AgentRealIPHeader = sf.AgentRealIPHeader
-	singleton.Conf.AgentTLS = sf.AgentTLS
-	singleton.Conf.ForceAuth = sf.ForceAuth
-	singleton.Conf.UserTemplate = sf.UserTemplate
-	mcpWasEnabled := singleton.Conf.MCPEnabled()
-	mcpNext := resolveSettingEnableMCP(sf.EnableMCP, mcpWasEnabled)
 	aiOpsWasEnabled := singleton.Conf.AIOpsEnabled()
-	aiOpsNext := resolveSettingEnableAIOps(sf.EnableAIOps, singleton.Conf.AIOpsEnabled())
+	aiOpsNext := resolveSettingEnableAIOps(sf.EnableAIOps, aiOpsWasEnabled)
 
-	if err := applyEnableMCPTransition(
-		mcpWasEnabled, mcpNext,
-		singleton.Conf.SetMCPEnabled,
-		singleton.Conf.Save,
-		fireMCPKillSwitch,
-	); err != nil {
+	if err := singleton.Conf.CommitFrontendSelection(&sf.UserTemplate, nil, func() error {
+		return singleton.Conf.CommitNATDomainPolicy(sf, func() error {
+			singleton.Conf.Language = strings.ReplaceAll(sf.Language, "-", "_")
+
+			singleton.Conf.EnableIPChangeNotification = sf.EnableIPChangeNotification
+			singleton.Conf.EnablePlainIPInNotification = sf.EnablePlainIPInNotification
+			if sf.AllowJWTIPChange != nil {
+				singleton.Conf.SetJWTIPChangeAllowed(*sf.AllowJWTIPChange)
+			}
+			singleton.Conf.Cover = sf.Cover
+			singleton.Conf.IgnoredIPNotification = sf.IgnoredIPNotification
+			singleton.Conf.IPChangeNotificationGroupID = sf.IPChangeNotificationGroupID
+			singleton.Conf.SiteName = sf.SiteName
+			singleton.Conf.DNSServers = sf.DNSServers
+			singleton.Conf.CustomCode = sf.CustomCode
+			singleton.Conf.CustomCodeDashboard = sf.CustomCodeDashboard
+			singleton.Conf.WebRealIPHeader = sf.WebRealIPHeader
+			singleton.Conf.AgentRealIPHeader = sf.AgentRealIPHeader
+			singleton.Conf.AgentTLS = sf.AgentTLS
+			singleton.Conf.ForceAuth = sf.ForceAuth
+			return singleton.Conf.CommitOnlineHistoryRetention(sf.OnlineStatsDays, func() error {
+				singleton.Conf.SetAIOpsEnabled(aiOpsNext)
+				mcpWasEnabled := singleton.Conf.MCPEnabled()
+				mcpNext := resolveSettingEnableMCP(sf.EnableMCP, mcpWasEnabled)
+				if err := applyEnableMCPTransition(
+					mcpWasEnabled, mcpNext,
+					singleton.Conf.SetMCPEnabled,
+					singleton.Conf.Save,
+					fireMCPKillSwitch,
+				); err != nil {
+					singleton.Conf.SetAIOpsEnabled(aiOpsWasEnabled)
+					return err
+				}
+				return nil
+			})
+		})
+	}); err != nil {
 		return nil, newGormError("%v", err)
 	}
-	if err := applyEnableAIOpsTransition(
-		aiOpsWasEnabled, aiOpsNext,
-		singleton.Conf.SetAIOpsEnabled,
-		singleton.Conf.Save,
-	); err != nil {
-		return nil, newGormError("%v", err)
-	}
+
+	// applyEnableMCPTransition already persisted every setting, even when MCP
+	// is unchanged. A second save could fail after irreversible cleanup.
 
 	singleton.OnUpdateLang(singleton.Conf.Language)
 	return nil, nil
@@ -179,6 +200,12 @@ func fireMCPKillSwitch() {
 // the current config to avoid accidentally tripping the kill switch on
 // partial PATCH calls that omit enable_mcp.
 func resolveSettingEnableMCP(formValue *bool, current bool) bool {
+	return resolveOptionalBool(formValue, current)
+}
+
+// resolveOptionalBool preserves a setting for partial PATCH requests when its
+// boolean field is absent, while still allowing an explicit false value.
+func resolveOptionalBool(formValue *bool, current bool) bool {
 	if formValue == nil {
 		return current
 	}

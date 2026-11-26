@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -23,6 +24,10 @@ import (
 
 type aiExecReplyStream struct {
 	pb.NezhaService_RequestTaskServer
+}
+
+func (s *aiExecReplyStream) Context() context.Context {
+	return context.Background()
 }
 
 func (s *aiExecReplyStream) Send(task *pb.Task) error {

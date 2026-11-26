@@ -1,12 +1,12 @@
 package controller
 
 import (
+	"errors"
 	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/goccy/go-json"
-	"github.com/gorilla/websocket"
 	"github.com/hashicorp/go-uuid"
 
 	"github.com/nezhahq/nezha/model"
@@ -15,6 +15,19 @@ import (
 	"github.com/nezhahq/nezha/service/rpc"
 	"github.com/nezhahq/nezha/service/singleton"
 )
+
+// The official file-manager client uploads in 1 MiB WebSocket messages. Cap
+// each complete message at that protocol boundary so gorilla/websocket cannot
+// buffer an attacker-sized frame before the IO stream relay sees it.
+const fileManagerWebSocketInputLimit int64 = 1024 * 1024
+
+type websocketReadLimiter interface {
+	SetReadLimit(limit int64)
+}
+
+func limitFileManagerWebSocketInput(conn websocketReadLimiter) {
+	conn.SetReadLimit(fileManagerWebSocketInputLimit)
+}
 
 // Create FM session
 // @Summary Create FM session
@@ -26,6 +39,7 @@ import (
 // @Success 200 {object} model.CreateFMResponse
 // @Router /file [post]
 func createFM(c *gin.Context) (*model.CreateFMResponse, error) {
+	prepareAgentcompatCapabilityHeader(c)
 	idStr := c.Query("id")
 	id, err := strconv.ParseUint(idStr, 10, 64)
 	if err != nil {
@@ -44,29 +58,48 @@ func createFM(c *gin.Context) (*model.CreateFMResponse, error) {
 		return nil, singleton.Localizer.ErrorT("permission denied")
 	}
 
+	releaseControl, controlErr := beginServerControl(c, server.ID)
+	if controlErr != nil {
+		return nil, controlErr
+	}
+	defer releaseControl()
+
 	streamId, err := uuid.GenerateUUID()
 	if err != nil {
 		return nil, err
 	}
 
-	if err := rpc.NezhaHandlerSingleton.CreateStream(streamId, getUid(c), server.ID); err != nil {
+	cleanup, err := createIOStreamWithAgentcompatCapability(c, streamId, getUid(c), server.ID, rpc.AgentCompatCapabilityFileManager)
+	if err != nil {
 		return nil, err
 	}
 
-	fmData, _ := json.Marshal(&model.TaskFM{
+	fmData, err := json.Marshal(&model.TaskFM{
 		StreamID: streamId,
 	})
+	if err != nil {
+		// A stream is owned by the caller only after this function succeeds.
+		cleanup()
+		return nil, err
+	}
 	if err := server.SendTask(&proto.Task{
 		Type: model.TaskTypeFM,
 		Data: string(fmData),
 	}); err != nil {
+		cleanup()
 		return nil, err
 	}
+
+	// 浏览器一直不连上来的话，这条流不能永远占着配额（见 CloseStreamUnlessUserConnects）。
+	rpc.NezhaHandlerSingleton.CloseStreamUnlessUserConnects(streamId, unattachedStreamTimeout)
 
 	return &model.CreateFMResponse{
 		SessionID: streamId,
 	}, nil
 }
+
+// unattachedStreamTimeout 是终端、文件会话创建后等待浏览器 WebSocket 连上来的最长时间。
+const unattachedStreamTimeout = time.Minute
 
 // Start FM stream
 // @Summary Start FM stream
@@ -92,21 +125,20 @@ func fmStream(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, newWsError("%v", err)
 	}
-	defer wsConn.Close()
+	limitFileManagerWebSocketInput(wsConn)
 	conn := websocketx.NewConn(wsConn)
+	// Ending the session must detach the stream too: closing only the
+	// WebSocket does not end a relay that is blocked writing to an agent
+	// that stopped reading, and the deferred CloseStream waits for that relay.
+	pingTransport := newWebsocketPingTransport(conn, func() error {
+		return errors.Join(wsConn.Close(), rpc.NezhaHandlerSingleton.CloseStream(streamId))
+	})
+	stopPing := startWebsocketPingTicker(c.Request.Context(), time.Second*10, pingTransport)
 
-	deregisterPAT := registerPATConnection(c, func() { _ = wsConn.Close() })
+	deregisterPAT := registerPATConnection(c, func() { _ = pingTransport.Close() })
 	defer deregisterPAT()
-
-	go func() {
-		// PING 保活
-		for {
-			if err = conn.WriteMessage(websocket.PingMessage, []byte{}); err != nil {
-				return
-			}
-			time.Sleep(time.Second * 10)
-		}
-	}()
+	// Join the ping worker before PAT and WebSocket cleanup can close its writer.
+	defer stopPing()
 
 	if err = rpc.NezhaHandlerSingleton.UserConnected(streamId, conn); err != nil {
 		return nil, newWsError("%v", err)

@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	apiTokenSecretLength    = 32                          // 明文 token 随机部分长度（hex 编码前）
-	apiTokenCtxKey          = "nz_api_token"              // #nosec G101 -- gin context key name, not a credential
-	apiTokenLastUsedCtxKey  = "nz_api_token_used_marker"  // #nosec G101 -- gin context key name, not a credential
+	apiTokenSecretLength     = 32                         // 明文 token 随机部分长度（hex 编码前）
+	apiTokenCtxKey           = "nz_api_token"             // #nosec G101 -- gin context key name, not a credential
+	apiTokenLastUsedCtxKey   = "nz_api_token_used_marker" // #nosec G101 -- gin context key name, not a credential
+	apiTokenReadOnlyCtxKey   = "nz_api_token_read_only"   // #nosec G101 -- gin context key name, not a credential
 	apiTokenAuthSchemePrefix = "Bearer "
 )
 
@@ -138,9 +139,10 @@ func createAPIToken(c *gin.Context) (*model.APITokenCreateResponse, error) {
 	plaintext := model.APITokenPrefix + secret
 
 	tok := model.APIToken{
-		UserID:    getUid(c),
-		Name:      req.Name,
-		TokenHash: model.HashAPIToken(plaintext),
+		UserID:      getUid(c),
+		UserVersion: c.MustGet(model.CtxKeyAuthorizedUser).(*model.User).TokenVersion,
+		Name:        req.Name,
+		TokenHash:   model.HashAPIToken(plaintext),
 	}
 	tok.SetScopes(cleaned)
 	if len(req.ServerIDs) > 0 {
@@ -178,16 +180,30 @@ func deleteAPIToken(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	q := singleton.DB.Where("id = ?", id)
-	if !callerIsAdmin(c) {
-		q = q.Where("user_id = ?", getUid(c))
-	}
-	res := q.Delete(&model.APIToken{})
-	if res.Error != nil {
-		return nil, newGormError("%v", res.Error)
-	}
-	if res.RowsAffected == 0 {
-		return nil, errors.New("not found")
+	err = mcpOAuthTransaction(func(tx *gorm.DB) error {
+		q := tx.Where("id = ?", id)
+		if !callerIsAdmin(c) {
+			q = q.Where("user_id = ?", getUid(c))
+		}
+		var tok model.APIToken
+		if err := q.Take(&tok).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errors.New("not found")
+			}
+			return newGormError("%v", err)
+		}
+		// An "OAuth: <client>" row is the permission identity of an MCP OAuth
+		// grant, so deleting it revokes that authorization as a whole.
+		if err := mcpOAuthDeletePendingCodes(tx, tok.ID); err != nil {
+			return newGormError("%v", err)
+		}
+		if err := tx.Delete(&tok).Error; err != nil {
+			return newGormError("%v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	// Fan out the revocation to any active long-lived connection that
 	// carries this PAT — ws/server, ws/transfer, terminal, FM. Without
@@ -204,6 +220,7 @@ func deleteAPIToken(c *gin.Context) (any, error) {
 // 命中但 token 无效：直接 401 并 abort，不再走到 JWT。
 func apiTokenAuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		readOnly := apiTokenAuthReadOnly(c)
 		raw := strings.TrimSpace(c.GetHeader("Authorization"))
 		if raw == "" {
 			return
@@ -223,49 +240,74 @@ func apiTokenAuthMiddleware() gin.HandlerFunc {
 		err := singleton.DB.Where("token_hash = ?", model.HashAPIToken(plaintext)).First(&tok).Error
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				model.BlockIP(singleton.DB, realIP, model.WAFBlockReasonTypeBruteForceToken, model.BlockIDToken)
+				if !readOnly {
+					model.BlockIP(singleton.DB, realIP, model.WAFBlockReasonTypeBruteForceToken, model.BlockIDToken)
+				}
 				abortAPITokenUnauthorized(c, "invalid api token")
 				return
 			}
 			abortAPITokenUnauthorized(c, "api token lookup failed")
 			return
 		}
-		now := time.Now()
-		if tok.IsExpired(now) {
-			model.BlockIP(singleton.DB, realIP, model.WAFBlockReasonTypeBruteForceToken, model.BlockIDToken)
-			abortAPITokenUnauthorized(c, "api token expired")
-			return
-		}
+		authenticateAPITokenIdentity(c, &tok)
+	}
+}
 
-		var user model.User
-		if err := singleton.DB.First(&user, tok.UserID).Error; err != nil {
+// Share the existing ownership, expiry, audit identity and last-used handling
+// with MCP-only OAuth credentials without accepting them on REST routes.
+func authenticateAPITokenIdentity(c *gin.Context, tok *model.APIToken) {
+	readOnly := apiTokenAuthReadOnly(c)
+	realIP := c.GetString(model.CtxKeyRealIPStr)
+	now := time.Now()
+	if tok.IsExpired(now) {
+		if !readOnly {
 			model.BlockIP(singleton.DB, realIP, model.WAFBlockReasonTypeBruteForceToken, model.BlockIDToken)
-			abortAPITokenUnauthorized(c, "owner of api token not found")
-			return
 		}
+		abortAPITokenUnauthorized(c, "api token expired")
+		return
+	}
 
+	var user model.User
+	if err := singleton.DB.First(&user, tok.UserID).Error; err != nil {
+		if !readOnly {
+			model.BlockIP(singleton.DB, realIP, model.WAFBlockReasonTypeBruteForceToken, model.BlockIDToken)
+		}
+		abortAPITokenUnauthorized(c, "owner of api token not found")
+		return
+	}
+	// Same rule as JWT sessions and MCP OAuth grants: a credential issued
+	// before the owner's password/profile change must not outlive it.
+	if user.TokenVersion != tok.UserVersion {
+		abortAPITokenUnauthorized(c, "api token revoked by credential change")
+		return
+	}
+
+	if !readOnly {
 		model.UnblockIP(singleton.DB, realIP, model.BlockIDToken)
+	}
 
-		c.Set(model.CtxKeyAuthorizedUser, &user)
-		c.Set(apiTokenCtxKey, &tok)
-		c.Set(model.CtxKeyAPIToken, &tok)
+	c.Set(model.CtxKeyAuthorizedUser, &user)
+	c.Set(apiTokenCtxKey, tok)
+	c.Set(model.CtxKeyAPIToken, tok)
 
-		// last_used 同步更新：开销极低（一行 UPDATE），异步路径在
-		// 多连接 sqlite 测试场景下会和测试 teardown 形成竞态，并把
-		// `last_used_*` 写丢到不可见的 :memory: 实例。生产路径上等价。
-		if v, ok := c.Get(apiTokenLastUsedCtxKey); !ok || v != true {
-			c.Set(apiTokenLastUsedCtxKey, true)
-			_ = singleton.DB.Model(&model.APIToken{}).
-				Where("id = ?", tok.ID).
-				Updates(map[string]any{
-					"last_used_at": now,
-					"last_used_ip": c.GetString(model.CtxKeyRealIPStr),
-				}).Error
-		}
+	// last_used 同步更新：开销极低（一行 UPDATE），异步路径在
+	// 多连接 sqlite 测试场景下会和测试 teardown 形成竞态，并把
+	// `last_used_*` 写丢到不可见的 :memory: 实例。生产路径上等价。
+	if !readOnly && apiTokenLastUsedOnce(c) {
+		c.Set(apiTokenLastUsedCtxKey, true)
+		_ = singleton.DB.Model(&model.APIToken{}).
+			Where("id = ?", tok.ID).
+			Updates(map[string]any{
+				"last_used_at": now,
+				"last_used_ip": c.GetString(model.CtxKeyRealIPStr),
+			}).Error
 	}
 }
 
 func abortAPITokenUnauthorized(c *gin.Context, reason string) {
+	if c.FullPath() == "/mcp" {
+		mcpOAuthSetChallenge(c)
+	}
 	c.AbortWithStatusJSON(http.StatusUnauthorized, model.CommonResponse[any]{
 		Success: false,
 		Error:   "ApiErrorUnauthorized: " + reason,

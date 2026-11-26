@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/nezhahq/nezha/model"
 	"github.com/nezhahq/nezha/pkg/ddns"
@@ -14,6 +15,10 @@ import (
 
 type ServerClass struct {
 	class[uint64, *model.Server]
+
+	// lifecycleMu serializes changes to the authoritative server entries with
+	// synchronous ServiceSentinel report processing.
+	lifecycleMu sync.RWMutex
 
 	uuidToID map[string]uint64
 
@@ -30,10 +35,10 @@ func NewServerClass() *ServerClass {
 
 	var servers []model.Server
 	DB.Find(&servers)
-	for _, s := range servers {
-		innerS := s
-		model.InitServer(&innerS)
-		sc.list[innerS.ID] = &innerS
+	for i := range servers {
+		innerS := &servers[i]
+		model.InitServer(innerS)
+		sc.list[innerS.ID] = innerS
 		sc.uuidToID[innerS.UUID] = innerS.ID
 	}
 	sc.sortList()
@@ -71,7 +76,51 @@ func ownerIsAdmin(ownerUID uint64) bool {
 	return userIsAdmin(ownerUID)
 }
 
+func (c *ServerClass) lockLifecycleRead() {
+	c.lifecycleMu.RLock()
+}
+
+func (c *ServerClass) unlockLifecycleRead() {
+	c.lifecycleMu.RUnlock()
+}
+
+func (c *ServerClass) lockLifecycleWrite() {
+	c.lifecycleMu.Lock()
+}
+
+func (c *ServerClass) unlockLifecycleWrite() {
+	c.lifecycleMu.Unlock()
+}
+
+// Update registers a new server. An edit of a registered server goes through
+// Replace.
 func (c *ServerClass) Update(s *model.Server, uuid string) {
+	c.lockLifecycleWrite()
+	defer c.unlockLifecycleWrite()
+
+	c.publish(s, uuid)
+}
+
+// Replace publishes s, an edited copy of a registered server, in place of the
+// running one and hands it the running server's runtime state. The lookup and
+// the swap share one lifecycle lock so a Delete cannot fall in between; if the
+// server is no longer registered it reports false and changes nothing, rather
+// than bring the deleted server back.
+func (c *ServerClass) Replace(s *model.Server) bool {
+	c.lockLifecycleWrite()
+	defer c.unlockLifecycleWrite()
+
+	current, ok := c.Get(s.ID)
+	if !ok || current == nil {
+		return false
+	}
+	s.CopyFromRunningServer(current)
+	c.publish(s, "")
+	return true
+}
+
+// publish must be called with the lifecycle lock held for writing.
+func (c *ServerClass) publish(s *model.Server, uuid string) {
 	c.listMu.Lock()
 
 	c.list[s.ID] = s
@@ -91,6 +140,10 @@ func (c *ServerClass) Update(s *model.Server, uuid string) {
 }
 
 func (c *ServerClass) Delete(idList []uint64) {
+	c.lockLifecycleWrite()
+	defer c.unlockLifecycleWrite()
+	cancelAlertDeliveriesForServers(idList)
+
 	c.listMu.Lock()
 
 	for _, id := range idList {
@@ -98,13 +151,27 @@ func (c *ServerClass) Delete(idList []uint64) {
 		if !ok {
 			continue
 		}
-		delete(c.uuidToID, s.UUID)
+		// Only unmap a UUID that still belongs to this server.
+		if c.uuidToID[s.UUID] == id {
+			delete(c.uuidToID, s.UUID)
+		}
 		delete(c.list, id)
 	}
 
 	c.listMu.Unlock()
 
 	c.sortList()
+}
+
+// setUserID updates in-memory ownership under the server lifecycle lock so a
+// transfer cannot change authorization during synchronous report processing.
+func (c *ServerClass) setUserID(id, userID uint64) {
+	c.lockLifecycleWrite()
+	defer c.unlockLifecycleWrite()
+
+	if s, ok := c.Get(id); ok && s != nil {
+		s.SetUserID(userID)
+	}
 }
 
 func (c *ServerClass) GetSortedListForGuest() []*model.Server {
@@ -123,22 +190,46 @@ func (c *ServerClass) UUIDToID(uuid string) (id uint64, ok bool) {
 }
 
 func (c *ServerClass) UpdateDDNS(server *model.Server, ip *model.IP) error {
+	// 地址未知时不能发起更新。服务器的地址只存在内存里：面板重启后、agent 离线时
+	// 都是空的，而 DDNS 更新把“地址为空”当成“删除这条记录”。以前在这个窗口里保存
+	// 一次服务器，正常机器的 A / AAAA 记录就被删掉了。
+	if ip == nil && server.GeoIP != nil {
+		ip = &server.GeoIP.IP
+	}
+	if ip == nil || (ip.IPv4Addr == "" && ip.IPv6Addr == "") {
+		return nil
+	}
 	confServers := strings.Split(Conf.DNSServers, ",")
 	ctx := context.WithValue(context.Background(), ddns.DNSServerKey{}, utils.IfOr(confServers[0] != "", confServers, utils.DNSServers))
 
-	providers, err := DDNSShared.GetDDNSProvidersFromProfiles(server.DDNSProfiles, utils.IfOr(ip != nil, ip, &server.GeoIP.IP), server.GetUserID())
+	providers, err := DDNSShared.GetDDNSProvidersFromProfiles(server.DDNSProfiles, ip, server.GetUserID())
 	if err != nil {
 		return err
 	}
 
 	for _, provider := range providers {
 		domains := server.OverrideDDNSDomains[provider.GetProfileID()]
+		// The checks above hold for this instant only; the worker outlives the
+		// call, so it repeats them against current state as it goes.
+		provider.Revoked = func() bool { return !c.ddnsUpdateInForce(server, provider.DDNSProfile) }
 		go func(provider *ddns.Provider) {
 			provider.UpdateDomain(ctx, domains...)
 		}(provider)
 	}
 
 	return nil
+}
+
+// ddnsUpdateInForce reports whether an update started for server with profile
+// may still proceed: both are still the registered objects (neither deleted
+// nor replaced by an edit; a server edit starts its own update) and the
+// profile still belongs to the server's current owner.
+func (c *ServerClass) ddnsUpdateInForce(server *model.Server, profile *model.DDNSProfile) bool {
+	if current, ok := c.Get(server.ID); !ok || current != server {
+		return false
+	}
+	current, ok := DDNSShared.Get(profile.ID)
+	return ok && current == profile && profile.GetUserID() == server.GetUserID()
 }
 
 func (c *ServerClass) sortList() {

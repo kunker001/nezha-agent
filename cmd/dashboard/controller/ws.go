@@ -150,6 +150,11 @@ func serverStream(c *gin.Context) (any, error) {
 	for {
 		stat, err := getServerStat(count == 0, userId, isAdmin, patAccessor, patCacheKey)
 		if err != nil {
+			// A malformed sample must not spin a core per connected viewer.
+			time.Sleep(2 * time.Second)
+			if conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)) != nil {
+				break
+			}
 			continue
 		}
 		if err := conn.WriteMessage(websocket.TextMessage, stat); err != nil {
@@ -235,19 +240,25 @@ func filterServersForViewer(servers []*model.Server, viewerUserID uint64, viewer
 		if server.HideForGuest && !isOwnerOrAdmin {
 			continue
 		}
+		// Snapshot only what the viewer is allowed to see.
+		runtime := server.RuntimeSnapshot()
 		var countryCode string
 		if server.GeoIP != nil {
 			countryCode = server.GeoIP.CountryCode
+		}
+		publicHost := runtime.Host
+		if publicHost != nil && !isOwnerOrAdmin {
+			publicHost = publicHost.Filter()
 		}
 		out = append(out, model.StreamServer{
 			ID:           server.ID,
 			Name:         server.Name,
 			PublicNote:   utils.IfOr(withPublicNote, server.PublicNote, ""),
 			DisplayIndex: server.DisplayIndex,
-			Host:         utils.IfOr(isOwnerOrAdmin, server.Host, server.Host.Filter()),
-			State:        server.State,
+			Host:         publicHost,
+			State:        runtime.State,
 			CountryCode:  countryCode,
-			LastActive:   server.LastActive,
+			LastActive:   runtime.LastActive,
 		})
 	}
 	return out

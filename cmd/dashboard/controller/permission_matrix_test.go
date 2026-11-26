@@ -261,14 +261,17 @@ func TestShowServiceFiltersCycleTransferStatsLikeServerList(t *testing.T) {
 	assert.NoError(t, singleton.DB.Create(&model.Server{Common: model.Common{ID: 3, UserID: 200}, Name: "hidden member server", UUID: "hidden-member-server", HideForGuest: true}).Error)
 	singleton.ServerShared = singleton.NewServerClass()
 
-	assert.NoError(t, singleton.DB.Create(&model.Service{Common: model.Common{ID: 10, UserID: 1}, Name: "shown service"}).Error)
-	assert.NoError(t, singleton.DB.Create(&model.Service{Common: model.Common{ID: 11, UserID: 1}, Name: "hidden service", HideForGuest: true}).Error)
+	assert.NoError(t, singleton.DB.Create(&model.Service{Common: model.Common{ID: 10, UserID: 1}, Name: "shown service", Type: model.TaskTypeTCPPing}).Error)
+	assert.NoError(t, singleton.DB.Create(&model.Service{Common: model.Common{ID: 11, UserID: 1}, Name: "hidden service", Type: model.TaskTypeTCPPing, HideForGuest: true}).Error)
 
 	originalServiceSentinel := singleton.ServiceSentinelShared
 	serviceSentinel, err := singleton.NewServiceSentinel(make(chan *model.Service, 2))
 	assert.NoError(t, err)
 	singleton.ServiceSentinelShared = serviceSentinel
-	t.Cleanup(func() { singleton.ServiceSentinelShared = originalServiceSentinel })
+	t.Cleanup(func() {
+		serviceSentinel.Close()
+		singleton.ServiceSentinelShared = originalServiceSentinel
+	})
 
 	singleton.AlertsLock.Lock()
 	originalCycleTransferStats := singleton.AlertsCycleTransferStatsStore
@@ -288,23 +291,27 @@ func TestShowServiceFiltersCycleTransferStatsLikeServerList(t *testing.T) {
 	})
 
 	tests := []struct {
-		name      string
-		viewer    *model.User
-		wantNames map[uint64]string
+		name         string
+		viewer       *model.User
+		wantServices []uint64
+		wantNames    map[uint64]string
 	}{
 		{
-			name:      "guest sees public servers only",
-			wantNames: map[uint64]string{1: "public server"},
+			name:         "guest sees public servers only",
+			wantServices: []uint64{10},
+			wantNames:    map[uint64]string{1: "public server"},
 		},
 		{
-			name:      "member sees public and owned hidden servers",
-			viewer:    &model.User{Common: model.Common{ID: 200}, Role: model.RoleMember},
-			wantNames: map[uint64]string{1: "public server", 3: "hidden member server"},
+			name:         "member sees public and owned hidden servers",
+			viewer:       &model.User{Common: model.Common{ID: 200}, Role: model.RoleMember},
+			wantServices: []uint64{10},
+			wantNames:    map[uint64]string{1: "public server", 3: "hidden member server"},
 		},
 		{
-			name:      "admin sees every server",
-			viewer:    &model.User{Common: model.Common{ID: 1}, Role: model.RoleAdmin},
-			wantNames: map[uint64]string{1: "public server", 2: "hidden admin server", 3: "hidden member server"},
+			name:         "admin sees every server",
+			viewer:       &model.User{Common: model.Common{ID: 1}, Role: model.RoleAdmin},
+			wantServices: []uint64{10, 11},
+			wantNames:    map[uint64]string{1: "public server", 2: "hidden admin server", 3: "hidden member server"},
 		},
 	}
 
@@ -317,8 +324,7 @@ func TestShowServiceFiltersCycleTransferStatsLikeServerList(t *testing.T) {
 
 			got, err := showService(ctx)
 			assert.NoError(t, err)
-			assert.Contains(t, got.Services, uint64(10))
-			assert.NotContains(t, got.Services, uint64(11))
+			assert.ElementsMatch(t, tc.wantServices, serviceResponseIDs(got.Services))
 			if assert.Contains(t, got.CycleTransferStats, uint64(7)) {
 				cycleStats := got.CycleTransferStats[7]
 				assert.Equal(t, tc.wantNames, cycleStats.ServerName)
@@ -333,6 +339,14 @@ func TestShowServiceFiltersCycleTransferStatsLikeServerList(t *testing.T) {
 			}
 		})
 	}
+}
+
+func serviceResponseIDs(stats map[uint64]model.ServiceResponseItem) []uint64 {
+	ids := make([]uint64, 0, len(stats))
+	for id := range stats {
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 func decodeIDs[T ~uint64](t *testing.T, body []byte) []T {
@@ -402,6 +416,49 @@ func TestAssertOwnsNotificationGroup(t *testing.T) {
 	adminCtx := newAdminValidationContext(t)
 	assert.NoError(t, assertOwnsNotificationGroup(adminCtx, 7))
 	assert.NoError(t, assertOwnsNotificationGroup(adminCtx, 8))
+}
+
+// 写侧绑定通知组后，sentinel / cron 会在没有 PAT 上下文的情况下通过该组发通知，
+// 所以 PAT 必须自带 notification-group scope，仅凭 service / alertrule / cron
+// 的 write scope 不能借用签发者的通知渠道。
+func TestAssertOwnsNotificationGroupPATRequiresNotificationGroupScope(t *testing.T) {
+	withPAT := func(ctx *gin.Context, userID uint64, scopes ...string) *gin.Context {
+		tok := &model.APIToken{ID: 1, UserID: userID}
+		tok.SetScopes(scopes)
+		ctx.Set(model.CtxKeyAPIToken, tok)
+		ctx.Set(apiTokenCtxKey, tok)
+		return ctx
+	}
+
+	noScope := withPAT(newMemberValidationContext(t), 200, model.ScopeServiceWrite, model.ScopeAlertRuleWrite, model.ScopeCronWrite, model.ScopeCronExec)
+	assert.NoError(t, assertOwnsNotificationGroup(noScope, 0), "leaving the group unset needs no scope")
+	assert.Error(t, assertOwnsNotificationGroup(noScope, 8), "PAT without a notification-group scope must not bind its owner's group")
+	// 无 scope 的 PAT 不应能通过报错差异枚举通知组 ID。
+	assert.ErrorContains(t, assertOwnsNotificationGroup(noScope, 9999), "permission denied")
+	assert.Error(t, validateServers(noScope, &model.Service{
+		Common:              model.Common{UserID: 200},
+		Cover:               model.ServiceCoverIgnoreAll,
+		Notify:              true,
+		NotificationGroupID: 8,
+	}), "service:write PAT must not bind a notification group")
+	assert.Error(t, validateRule(noScope, &model.AlertRule{
+		Common:              model.Common{UserID: 200},
+		Rules:               []*model.Rule{{Type: "offline", Cover: model.RuleCoverIgnoreAll, Duration: 10}},
+		NotificationGroupID: 8,
+	}), "alertrule:write PAT must not bind a notification group")
+
+	withScope := withPAT(newMemberValidationContext(t), 200, model.ScopeServiceWrite, model.ScopeNotificationGroupRead)
+	assert.NoError(t, assertOwnsNotificationGroup(withScope, 8))
+	assert.Error(t, assertOwnsNotificationGroup(withScope, 7), "scope must not widen ownership")
+	assert.NoError(t, validateServers(withScope, &model.Service{
+		Common:              model.Common{UserID: 200},
+		Cover:               model.ServiceCoverIgnoreAll,
+		Notify:              true,
+		NotificationGroupID: 8,
+	}))
+
+	adminNoScope := withPAT(newAdminValidationContext(t), 1, model.ScopeServiceWrite)
+	assert.Error(t, assertOwnsNotificationGroup(adminNoScope, 8), "admin-issued PAT is bound by its scopes too")
 }
 
 func TestListServerGroupFiltersByOwnership(t *testing.T) {
@@ -491,6 +548,23 @@ func TestBatchMoveServerMasksForeignServerIDsForMembers(t *testing.T) {
 	assert.Len(t, got, 2)
 	assert.Equal(t, model.BatchMoveServerResultServerNotFound, got[0].Status)
 	assert.Equal(t, model.BatchMoveServerResultServerNotFound, got[1].Status)
+}
+
+func TestBatchMoveServerBoundsIDList(t *testing.T) {
+	for _, n := range []int{batchMoveServerMaxIDs, batchMoveServerMaxIDs + 1} {
+		ctx := newMemberValidationContext(t)
+		body := `{"ids":[0` + strings.Repeat(",0", n-1) + `],"to_user":200}`
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/batch-move/server", strings.NewReader(body))
+		ctx.Request.Header.Set("Content-Type", "application/json")
+		got, err := batchMoveServer(ctx)
+		if n > batchMoveServerMaxIDs {
+			assert.Error(t, err)
+			assert.Empty(t, got)
+			continue
+		}
+		assert.NoError(t, err)
+		assert.Len(t, got, n)
+	}
 }
 
 func TestNATRejectsUnknownServerID(t *testing.T) {

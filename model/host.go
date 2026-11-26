@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"math"
 
 	pb "github.com/nezhahq/nezha/proto"
 )
@@ -35,9 +36,28 @@ type HostState struct {
 	ProcessCount   uint64              `json:"process_count,omitempty"`
 	Temperatures   []SensorTemperature `json:"temperatures,omitempty"`
 	GPU            []float64           `json:"gpu,omitempty"`
+	GPUs           []GPUStat           `json:"gpus,omitempty"`
+}
+
+// GPUStat carries per-card figures, index-aligned with Host.GPU. Memory is in
+// MiB and stays zero for vendors that do not report it, so MemoryTotal == 0
+// means "unknown" rather than "no memory".
+type GPUStat struct {
+	Utilization float64 `json:"utilization"`
+	MemoryUsed  uint64  `json:"memory_used,omitempty"`
+	MemoryTotal uint64  `json:"memory_total,omitempty"`
 }
 
 func (s *HostState) PB() *pb.State {
+	gs := make([]*pb.State_GPU, 0, len(s.GPUs))
+	for _, g := range s.GPUs {
+		gs = append(gs, &pb.State_GPU{
+			Utilization: g.Utilization,
+			MemoryUsed:  g.MemoryUsed,
+			MemoryTotal: g.MemoryTotal,
+		})
+	}
+
 	var ts []*pb.State_SensorTemperature
 	for _, t := range s.Temperatures {
 		ts = append(ts, &pb.State_SensorTemperature{
@@ -64,20 +84,43 @@ func (s *HostState) PB() *pb.State {
 		ProcessCount:   s.ProcessCount,
 		Temperatures:   ts,
 		Gpu:            s.GPU,
+		Gpus:           gs,
 	}
 }
 
+// FiniteStateValue prevents one agent from poisoning JSON for every viewer.
+// Zero is the legacy numeric fallback for an unavailable metric.
+func FiniteStateValue(value float64) float64 {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0
+	}
+	return value
+}
+
 func PB2State(s *pb.State) HostState {
+	gpu := append([]float64(nil), s.GetGpu()...)
+	for i := range gpu {
+		gpu[i] = FiniteStateValue(gpu[i])
+	}
+	var gs []GPUStat
+	for _, g := range s.GetGpus() {
+		gs = append(gs, GPUStat{
+			Utilization: FiniteStateValue(g.GetUtilization()),
+			MemoryUsed:  g.GetMemoryUsed(),
+			MemoryTotal: g.GetMemoryTotal(),
+		})
+	}
+
 	var ts []SensorTemperature
 	for _, t := range s.GetTemperatures() {
 		ts = append(ts, SensorTemperature{
 			Name:        t.GetName(),
-			Temperature: t.GetTemperature(),
+			Temperature: FiniteStateValue(t.GetTemperature()),
 		})
 	}
 
 	return HostState{
-		CPU:            s.GetCpu(),
+		CPU:            FiniteStateValue(s.GetCpu()),
 		MemUsed:        s.GetMemUsed(),
 		SwapUsed:       s.GetSwapUsed(),
 		DiskUsed:       s.GetDiskUsed(),
@@ -86,14 +129,15 @@ func PB2State(s *pb.State) HostState {
 		NetInSpeed:     s.GetNetInSpeed(),
 		NetOutSpeed:    s.GetNetOutSpeed(),
 		Uptime:         s.GetUptime(),
-		Load1:          s.GetLoad1(),
-		Load5:          s.GetLoad5(),
-		Load15:         s.GetLoad15(),
+		Load1:          FiniteStateValue(s.GetLoad1()),
+		Load5:          FiniteStateValue(s.GetLoad5()),
+		Load15:         FiniteStateValue(s.GetLoad15()),
 		TcpConnCount:   s.GetTcpConnCount(),
 		UdpConnCount:   s.GetUdpConnCount(),
 		ProcessCount:   s.GetProcessCount(),
 		Temperatures:   ts,
-		GPU:            s.GetGpu(),
+		GPUs:           gs,
+		GPU:            gpu,
 	}
 }
 

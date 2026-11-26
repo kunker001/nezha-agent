@@ -19,6 +19,10 @@ import (
 )
 
 func setupMCPTest(t *testing.T) (func(), uint64) {
+	return setupMCPTestWithDatabase(t, ":memory:")
+}
+
+func setupMCPTestWithDatabase(t *testing.T, databasePath string) (func(), uint64) {
 	t.Helper()
 	originalDB := singleton.DB
 	originalServer := singleton.ServerShared
@@ -33,11 +37,18 @@ func setupMCPTest(t *testing.T) (func(), uint64) {
 	// Fresh per test: the DB resets token IDs to 1 each run, so a stale
 	// revoke tombstone from a prior test would otherwise cancel a reused id.
 	patConnectionRegistryShared = newPATConnectionRegistry()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&model.User{}, &model.APIToken{}, &model.MCPAuditLog{}, &model.Server{}, &model.WAF{}))
 	singleton.DB = db
-	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{JWTTimeout: 1}}
+	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{
+		JWTTimeout: 1,
+		ConfigDashboard: model.ConfigDashboard{
+			DashboardHost: "example.com",
+		},
+	}}
 	singleton.Conf.SetMCPEnabled(true)
 
 	user := model.User{Common: model.Common{ID: 100}, Username: "alice", Role: model.RoleMember}
@@ -52,6 +63,7 @@ func setupMCPTest(t *testing.T) (func(), uint64) {
 	singleton.ServerShared = sc
 
 	cleanup := func() {
+		_ = sqlDB.Close()
 		singleton.DB = originalDB
 		singleton.ServerShared = originalServer
 		singleton.Conf = originalConf

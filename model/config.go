@@ -1,12 +1,15 @@
 package model
 
 import (
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 
 	"github.com/go-viper/mapstructure/v2"
 	kmaps "github.com/knadh/koanf/maps"
@@ -45,9 +48,14 @@ type ConfigForGuests struct {
 
 type ConfigDashboard struct {
 	InstallHost string `koanf:"install_host" json:"install_host,omitempty"`
-	AgentTLS    bool   `koanf:"tls" json:"tls,omitempty"` // 用于前端判断生成的安装命令是否启用 TLS
+	// AgentTLS controls the transport emitted by Agent installation commands.
+	// false intentionally supports trusted private networks and does not provide
+	// Dashboard peer authentication; Internet-facing control planes must use
+	// verified TLS. Changing this compatibility default belongs in the installer
+	// migration path, not in the gRPC task authorization model.
+	AgentTLS bool `koanf:"tls" json:"tls,omitempty"`
 
-	// DashboardHost 是 dashboard 对外访问的主机名，专用于 OAuth2 回调地址。
+	// DashboardHost 是 dashboard 对外访问的主机名，用于 OAuth2 回调、MCP 文件地址及 NAT 域名保护。
 	// 它与 InstallHost（agent 连接用主机名）解耦：两者可以是不同域名。
 	// 为空时，OAuth2 回调放行请求 Host（信任请求头），不做强制重写。
 	DashboardHost string `koanf:"dashboard_host" json:"dashboard_host,omitempty"`
@@ -58,6 +66,9 @@ type ConfigDashboard struct {
 	AdminTemplate     string `koanf:"admin_template" json:"admin_template,omitempty"`
 
 	EnablePlainIPInNotification bool `koanf:"enable_plain_ip_in_notification" json:"enable_plain_ip_in_notification,omitempty"` // 通知信息IP不打码
+	// AllowJWTIPChange disables the IP binding check for browser login sessions.
+	// Keep this disabled by default so a stolen JWT remains bound to its issuing IP.
+	AllowJWTIPChange bool `koanf:"allow_jwt_ip_change" json:"allow_jwt_ip_change,omitempty"`
 
 	EnableMCP bool `koanf:"enable_mcp" json:"enable_mcp,omitempty"` // 是否启用 MCP 入口（默认关闭；启用前请审视 PAT scope/whitelist）
 
@@ -78,6 +89,10 @@ type ConfigDashboard struct {
 	IgnoredIPNotification       string `koanf:"ignored_ip_notification" json:"ignored_ip_notification,omitempty"` // 特定服务器IP（多个服务器用逗号分隔）
 
 	DNSServers string `koanf:"dns_servers" json:"dns_servers,omitempty"`
+
+	// OnlineStatsDays 设备在线时间段统计的保留与查询窗口（天）。
+	// 取值范围 [MinOnlineStatsDays, MaxOnlineStatsDays]，默认 DefaultOnlineStatsDays。
+	OnlineStatsDays int `koanf:"online_stats_days" json:"online_stats_days,omitempty"`
 }
 
 type Config struct {
@@ -86,9 +101,10 @@ type Config struct {
 
 	AvgPingCount int `koanf:"avg_ping_count" json:"avg_ping_count,omitempty"`
 
-	Debug          bool   `koanf:"debug" json:"debug,omitempty"`           // debug模式开关
-	Location       string `koanf:"location" json:"location,omitempty"`     // 时区，默认为 Asia/Shanghai
-	ForceAuth      bool   `koanf:"force_auth" json:"force_auth,omitempty"` // 强制要求认证
+	NATMemberDomains []string `koanf:"nat_member_domains" json:"nat_member_domains,omitempty"`
+
+	Debug          bool   `koanf:"debug" json:"debug,omitempty"`       // debug模式开关
+	Location       string `koanf:"location" json:"location,omitempty"` // 时区，默认为 Asia/Shanghai
 	AgentSecretKey string `koanf:"agent_secret_key" json:"agent_secret_key,omitempty"`
 	JWTTimeout     int    `koanf:"jwt_timeout" json:"jwt_timeout,omitempty"` // JWT token过期时间（小时）
 
@@ -106,6 +122,10 @@ type Config struct {
 	mcpEnabled   atomic.Bool `koanf:"-" json:"-" yaml:"-"`
 	aiOpsEnabled atomic.Bool `koanf:"-" json:"-" yaml:"-"`
 
+	// jwtIPChangeAllowed mirrors AllowJWTIPChange for concurrent authentication
+	// and setting updates. Keep atomic fields outside ConfigDashboard.
+	jwtIPChangeAllowed atomic.Bool `koanf:"-" json:"-" yaml:"-"`
+
 	// oauth2 配置
 	Oauth2 map[string]*Oauth2Config `koanf:"oauth2" json:"oauth2,omitempty"`
 
@@ -120,6 +140,10 @@ type Config struct {
 
 	k        *koanf.Koanf `json:"-"`
 	filePath string       `json:"-"`
+
+	// envKeys holds the top-level settings supplied by NZ_* variables, in the
+	// underscore-free spelling of the environment. save() consults it.
+	envKeys map[string]any `json:"-"`
 }
 
 type HTTPSConf struct {
@@ -156,8 +180,10 @@ func (c *Config) Read(path string, frontendTemplates []FrontendTemplate) error {
 	if err != nil {
 		return err
 	}
+	c.envKeys = c.k.Raw()
 
 	if _, err := os.Stat(path); err == nil {
+		c.restrictFileMode()
 		err = c.k.Load(file.Provider(path), new(utils.KubeYAML), koanf.WithMergeFunc(mergeDedup))
 		if err != nil {
 			return err
@@ -244,6 +270,19 @@ func (c *Config) Read(path string, frontendTemplates []FrontendTemplate) error {
 		c.JWTTimeout = 1
 	}
 
+	if c.OnlineStatsDays == 0 {
+		c.OnlineStatsDays = DefaultOnlineStatsDays
+	} else if c.OnlineStatsDays < MinOnlineStatsDays || c.OnlineStatsDays > MaxOnlineStatsDays {
+		log.Printf("NEZHA>> online_stats_days %d out of range [%d, %d], reset to %d", c.OnlineStatsDays, MinOnlineStatsDays, MaxOnlineStatsDays, DefaultOnlineStatsDays)
+		c.OnlineStatsDays = DefaultOnlineStatsDays
+	}
+
+	// Both mirrors must be loaded before the first-start Save below, which
+	// persists them; otherwise it would record MCP as explicitly disabled.
+	c.jwtIPChangeAllowed.Store(c.AllowJWTIPChange)
+	c.mcpEnabled.Store(c.EnableMCP)
+	c.aiOpsEnabled.Store(c.EnableAIOps)
+
 	if c.AgentSecretKey == "" {
 		c.AgentSecretKey, err = utils.GenerateRandomString(32)
 		if err != nil {
@@ -253,9 +292,6 @@ func (c *Config) Read(path string, frontendTemplates []FrontendTemplate) error {
 			return err
 		}
 	}
-
-	c.mcpEnabled.Store(c.EnableMCP)
-	c.aiOpsEnabled.Store(c.EnableAIOps)
 
 	return nil
 }
@@ -270,6 +306,17 @@ func (c *Config) MCPEnabled() bool {
 // 数据竞争。持久化由 save() 在 marshal 前从 atomic 同步明文字段完成。
 func (c *Config) SetMCPEnabled(v bool) {
 	c.mcpEnabled.Store(v)
+}
+
+// JWTIPChangeAllowed reports whether JWT sessions may change IP concurrently.
+func (c *Config) JWTIPChangeAllowed() bool {
+	return c.jwtIPChangeAllowed.Load()
+}
+
+// SetJWTIPChangeAllowed updates only the atomic mirror. save() synchronizes
+// the public field for persistence; authentication must use the accessor.
+func (c *Config) SetJWTIPChangeAllowed(v bool) {
+	c.jwtIPChangeAllowed.Store(v)
 }
 
 // Save 保存配置文件
@@ -343,18 +390,77 @@ func (c *Config) patchYAMLField(key string, value any) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(c.filePath, out, 0600)
+	c.restrictFileMode()
+	return writeFileAtomic(c.filePath, out)
+}
+
+// restrictFileMode drops group/other access from an existing config file.
+// The 0600 given to os.WriteFile only applies when it creates the file, so a
+// config.yaml that was there before (seeded by an installer, bind-mounted,
+// written by an older version) would otherwise keep its mode while holding
+// jwt_secret_key and agent_secret_key. Failure is not fatal: the file may be
+// on a read-only mount or owned by another user.
+func (c *Config) restrictFileMode() {
+	if err := utils.RestrictFileToOwner(c.filePath); err != nil && !os.IsNotExist(err) {
+		log.Printf("NEZHA>> config file %s may be readable by other users: %v", c.filePath, err)
+	}
 }
 
 func (c *Config) save() error {
 	c.EnableMCP = c.mcpEnabled.Load()
 	c.EnableAIOps = c.aiOpsEnabled.Load()
+	c.AllowJWTIPChange = c.jwtIPChangeAllowed.Load()
 	data, err := yaml.Marshal(c)
 	if err != nil {
 		return err
 	}
-
+	var persisted map[string]any
+	if err := yaml.Unmarshal(data, &persisted); err != nil {
+		return err
+	}
+	// omitempty drops a setting that was switched off or cleared, but on the
+	// next start config.yaml overrides an NZ_* variable only for the keys it
+	// contains. Write such a setting explicitly, or the environment would
+	// silently undo a saved revocation (MCP kill switch, member NAT domains, ...).
+	for key, empty := range omitemptySettings(reflect.TypeFor[Config](), map[string]any{}) {
+		if _, saved := persisted[key]; saved {
+			continue
+		}
+		if _, fromEnv := c.envKeys[strings.ReplaceAll(key, "_", "")]; fromEnv {
+			persisted[key] = empty
+		}
+	}
+	// Public JSON must omit the signing key, but file-backed keys must survive Save.
+	if !c.jwtSecretFromEnv && c.JWTSecretKey != "" {
+		persisted["jwt_secret_key"] = c.JWTSecretKey
+	}
+	data, err = yaml.Marshal(persisted)
+	if err != nil {
+		return err
+	}
 	return c.write(data)
+}
+
+// omitemptySettings collects the empty value of every top-level setting that
+// marshalling leaves out of config.yaml while it is empty, by its file key.
+func omitemptySettings(t reflect.Type, settings map[string]any) map[string]any {
+	for i := range t.NumField() {
+		field := t.Field(i)
+		if field.Anonymous {
+			omitemptySettings(field.Type, settings)
+			continue
+		}
+		name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "" || name == "-" || !strings.Contains(options, "omitempty") {
+			continue
+		}
+		empty := reflect.Zero(field.Type)
+		if field.Type.Kind() == reflect.Slice {
+			empty = reflect.MakeSlice(field.Type, 0, 0) // "[]" rather than "null"
+		}
+		settings[name] = empty.Interface()
+	}
+	return settings
 }
 
 func (c *Config) write(data []byte) error {
@@ -363,7 +469,43 @@ func (c *Config) write(data []byte) error {
 		return err
 	}
 
-	return os.WriteFile(c.filePath, data, 0600)
+	c.restrictFileMode()
+	return writeFileAtomic(c.filePath, data)
+}
+
+// writeFileAtomic replaces path through a temporary file in the same directory.
+// os.WriteFile truncates before it writes: a write that fails half-way (full
+// disk, crash) would leave a cut config.yaml, and the next start would silently
+// fill every lost key (listen_host, force_auth, https, ...) with its default.
+func writeFileAtomic(path string, data []byte) error {
+	// Replace the file a symlink points to, not the symlink itself.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*") // created 0600
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		if err = os.Rename(tmp.Name(), path); err == nil {
+			return nil
+		}
+		// A bind-mounted single file is a mount point and cannot be renamed over;
+		// it can only be rewritten in place.
+		if errors.Is(err, syscall.EBUSY) {
+			err = os.WriteFile(path, data, 0600)
+		}
+	}
+	_ = os.Remove(tmp.Name())
+	return err
 }
 
 func compareVersion(left, right string) int {

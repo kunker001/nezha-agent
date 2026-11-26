@@ -1,16 +1,21 @@
 package controller
 
 import (
+	"errors"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/gorilla/websocket"
 
 	"github.com/nezhahq/nezha/model"
 	"github.com/nezhahq/nezha/pkg/websocketx"
 	"github.com/nezhahq/nezha/service/rpc"
 	"github.com/nezhahq/nezha/service/singleton"
 )
+
+// Allow the frontend's 512 KiB clipboard payload plus xterm's bracketed-paste
+// control bytes, while keeping the complete tagged message below the 1 MiB
+// IO stream relay buffer.
+const terminalWebSocketInputLimit int64 = 512*1024 + 64
 
 // Create web ssh terminal
 // @Summary Create web ssh terminal
@@ -22,6 +27,7 @@ import (
 // @Success 200 {object} model.CreateTerminalResponse
 // @Router /terminal [post]
 func createTerminal(c *gin.Context) (*model.CreateTerminalResponse, error) {
+	prepareAgentcompatCapabilityHeader(c)
 	var createTerminalReq model.TerminalForm
 	if err := c.ShouldBind(&createTerminalReq); err != nil {
 		return nil, err
@@ -65,6 +71,12 @@ func createTerminal(c *gin.Context) (*model.CreateTerminalResponse, error) {
 		}
 	}
 
+	releaseControl, controlErr := beginServerControl(c, server.ID)
+	if controlErr != nil {
+		return nil, controlErr
+	}
+	defer releaseControl()
+
 	session, err := globalTerminalSessions.CreateSession(server, uid)
 	if err != nil {
 		return nil, err
@@ -105,21 +117,20 @@ func terminalStream(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, newWsError("%v", err)
 	}
-	defer wsConn.Close()
+	wsConn.SetReadLimit(terminalWebSocketInputLimit)
 	conn := websocketx.NewConn(wsConn)
+	// Ending the session must detach the stream too: closing only the
+	// WebSocket does not end a relay that is blocked writing to an agent
+	// that stopped reading, and the deferred CloseStream waits for that relay.
+	pingTransport := newWebsocketPingTransport(conn, func() error {
+		return errors.Join(wsConn.Close(), rpc.NezhaHandlerSingleton.CloseStream(streamId))
+	})
+	stopPing := startWebsocketPingTicker(c.Request.Context(), time.Second*10, pingTransport)
 
-	deregisterPAT := registerPATConnection(c, func() { _ = wsConn.Close() })
+	deregisterPAT := registerPATConnection(c, func() { _ = pingTransport.Close() })
 	defer deregisterPAT()
-
-	go func() {
-		// PING 保活
-		for {
-			if err = conn.WriteMessage(websocket.PingMessage, []byte{}); err != nil {
-				return
-			}
-			time.Sleep(time.Second * 10)
-		}
-	}()
+	// Join the ping worker before PAT and WebSocket cleanup can close its writer.
+	defer stopPing()
 
 	if session != nil {
 		history := session.AttachUser(conn)

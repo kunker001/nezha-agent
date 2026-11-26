@@ -3,7 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -91,6 +91,9 @@ func handleServerExec(c *gin.Context, raw json.RawMessage) (any, error) {
 	if args.Cmd == "" {
 		return nil, errMCPInvalidArgs("cmd required")
 	}
+	if execInputSize(&args) > mcpMaxInlineArgBytes {
+		return nil, errMCPInvalidArgs("exec input too large: cmd, args, cwd, env and stdin are limited to 1MiB in total")
+	}
 
 	req := model.ExecRequest{
 		Cmd:            args.Cmd,
@@ -134,9 +137,34 @@ func runServerExecRequestWithCaller(c *gin.Context, serverID uint64, req model.E
 	// handlers do, so MCP isError=true and audit outcome=agent_error. Non-zero
 	// ExitCode alone is a normal command outcome, not a tool error.
 	if res.Error != "" {
-		return nil, errors.New(res.Error)
+		return nil, &execToolError{mcpError: mcpError{Code: model.MCPOutcomeAgentError, Msg: res.Error}, result: res}
 	}
 	return &res, nil
+}
+
+// execInputSize is the size of everything server.exec forwards to the agent.
+// Each args / env element counts at least one byte so that a long list of
+// empty strings is bounded as well.
+func execInputSize(args *execArgs) int {
+	size := len(args.Cmd) + len(args.Cwd) + len(args.Stdin)
+	for _, arg := range args.Args {
+		size += len(arg) + 1
+	}
+	for key, value := range args.Env {
+		size += len(key) + len(value) + 1
+	}
+	return size
+}
+
+type execToolError struct {
+	mcpError
+	result model.ExecResult
+}
+
+func (err *execToolError) StructuredResult() any { return err.result }
+
+func (err *execToolError) Error() string {
+	return fmt.Sprintf("%s: %s", err.Code, err.Msg)
 }
 
 // callAgentTimeout 给 dashboard 侧 CallAgent 计算等待上限。

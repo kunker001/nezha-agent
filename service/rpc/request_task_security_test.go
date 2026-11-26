@@ -11,16 +11,18 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/nezhahq/nezha/model"
+	"github.com/nezhahq/nezha/pkg/i18n"
 	pb "github.com/nezhahq/nezha/proto"
 	"github.com/nezhahq/nezha/service/singleton"
 )
 
 type requestTaskSecurityStream struct {
-	ctx     context.Context
-	results []*pb.TaskResult
-	onRecv  func()
-	onSend  func(*pb.Task)
-	sendErr error
+	ctx      context.Context
+	results  []*pb.TaskResult
+	onRecv   func()
+	onResult func()
+	onSend   func(*pb.Task)
+	sendErr  error
 }
 
 func (s *requestTaskSecurityStream) Send(task *pb.Task) error {
@@ -39,6 +41,11 @@ func (s *requestTaskSecurityStream) Recv() (*pb.TaskResult, error) {
 	}
 	result := s.results[0]
 	s.results = s.results[1:]
+	if s.onResult != nil {
+		onResult := s.onResult
+		s.onResult = nil
+		onResult()
+	}
 	return result, nil
 }
 
@@ -99,6 +106,7 @@ func TestRequestTaskAllowsCronCoverAllReporter(t *testing.T) {
 	setupRequestTaskSecurityFixture(t, []*model.Server{reporter}, []*model.Cron{cronTask}, map[uint64]model.UserInfo{
 		200: {Role: model.RoleMember},
 	}, map[string]uint64{"reporter-secret": 200})
+	dispatchRequestTaskSecurityCron(t, cronTask, reporter.ID)
 
 	runRequestTaskSecurityResult(t, "reporter-secret", reporter.UUID, cronTaskResult(cronTask.ID, true))
 
@@ -113,6 +121,7 @@ func TestRequestTaskAllowsCronResultForCoveredOwnerServer(t *testing.T) {
 	setupRequestTaskSecurityFixture(t, []*model.Server{reporter}, []*model.Cron{cronTask}, map[uint64]model.UserInfo{
 		200: {Role: model.RoleMember},
 	}, map[string]uint64{"reporter-secret": 200})
+	dispatchRequestTaskSecurityCron(t, cronTask, reporter.ID)
 
 	runRequestTaskSecurityResult(t, "reporter-secret", reporter.UUID, cronTaskResult(cronTask.ID, true))
 
@@ -128,11 +137,49 @@ func TestRequestTaskAllowsCronResultForCoveredAdminOwnedCron(t *testing.T) {
 		1:   {Role: model.RoleAdmin},
 		200: {Role: model.RoleMember},
 	}, map[string]uint64{"reporter-secret": 200})
+	dispatchRequestTaskSecurityCron(t, cronTask, reporter.ID)
 
 	runRequestTaskSecurityResult(t, "reporter-secret", reporter.UUID, cronTaskResult(cronTask.ID, true))
 
 	if !cronLastResult(t, cronTask.ID) {
 		t.Fatal("covered admin-owned cron result must update cron status")
+	}
+}
+
+// An admin's cover-all cron covers every member's server. Without a dispatched
+// task the member's agent must not be able to report a run of it, and one
+// dispatched task must not authorize more than one result.
+func TestRequestTaskSkipsScheduledCronResultWithoutDispatch(t *testing.T) {
+	for name, cronTask := range map[string]*model.Cron{
+		"CronCoverAll":       requestTaskSecurityCron(42, 1, model.CronCoverAll, nil),
+		"CronCoverIgnoreAll": requestTaskSecurityCron(42, 1, model.CronCoverIgnoreAll, []uint64{7}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			reporter := requestTaskSecurityServer(7, 200, "abababab-abab-abab-abab-abababababab")
+			setupRequestTaskSecurityFixture(t, []*model.Server{reporter}, []*model.Cron{cronTask}, map[uint64]model.UserInfo{
+				1:   {Role: model.RoleAdmin},
+				200: {Role: model.RoleMember},
+			}, map[string]uint64{"reporter-secret": 200})
+
+			runRequestTaskSecurityResult(t, "reporter-secret", reporter.UUID, cronTaskResult(cronTask.ID, true))
+			if cronLastResult(t, cronTask.ID) {
+				t.Fatal("result without a dispatched task must not update cron status")
+			}
+
+			dispatchRequestTaskSecurityCron(t, cronTask, reporter.ID)
+			runRequestTaskSecurityResult(t, "reporter-secret", reporter.UUID, cronTaskResult(cronTask.ID, true))
+			if !cronLastResult(t, cronTask.ID) {
+				t.Fatal("result for the dispatched task must update cron status")
+			}
+
+			if err := singleton.DB.Model(&model.Cron{}).Where("id = ?", cronTask.ID).Update("last_result", false).Error; err != nil {
+				t.Fatal(err)
+			}
+			runRequestTaskSecurityResult(t, "reporter-secret", reporter.UUID, cronTaskResult(cronTask.ID, true))
+			if cronLastResult(t, cronTask.ID) {
+				t.Fatal("a second result for one dispatched task must not update cron status")
+			}
+		})
 	}
 }
 
@@ -213,7 +260,7 @@ func TestRequestTaskClearsTaskStreamOnRecvError(t *testing.T) {
 
 	stream := requestTaskSecurityAuthedStream("reporter-secret", reporter.UUID)
 	err := NewNezhaHandler().RequestTask(stream)
-	if !errors.Is(err, context.Canceled) {
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, ErrRequestTaskStreamSuperseded) {
 		t.Fatalf("expected RequestTask to finish after Recv error, got %v", err)
 	}
 
@@ -243,7 +290,7 @@ func TestRequestTaskKeepsNewerTaskStreamOnOldRecvError(t *testing.T) {
 	}
 
 	err := NewNezhaHandler().RequestTask(old)
-	if !errors.Is(err, context.Canceled) {
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, ErrRequestTaskStreamSuperseded) {
 		t.Fatalf("expected RequestTask to finish after Recv error, got %v", err)
 	}
 	if got := server.GetTaskStream(); got != newer {
@@ -257,7 +304,10 @@ func setupRequestTaskSecurityFixture(t *testing.T, servers []*model.Server, cron
 	originalDB := singleton.DB
 	originalConf := singleton.Conf
 	originalLoc := singleton.Loc
+	originalLocalizer := singleton.Localizer
+	originalNotification := singleton.NotificationShared
 	originalServerShared := singleton.ServerShared
+	originalServiceSentinel := singleton.ServiceSentinelShared
 	originalCronShared := singleton.CronShared
 	originalUserInfoMap := singleton.UserInfoMap
 	originalAgentSecretToUserID := singleton.AgentSecretToUserId
@@ -275,6 +325,8 @@ func setupRequestTaskSecurityFixture(t *testing.T, servers []*model.Server, cron
 	singleton.DB = db
 	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{}}
 	singleton.Loc = time.UTC
+	singleton.Localizer = i18n.NewLocalizer("en_US", "nezha", "translations", i18n.Translations)
+	singleton.NotificationShared = singleton.NewEmptyNotificationClassForTest()
 	if err := singleton.DB.AutoMigrate(model.Server{}, model.Cron{}); err != nil {
 		t.Fatal(err)
 	}
@@ -297,13 +349,14 @@ func setupRequestTaskSecurityFixture(t *testing.T, servers []*model.Server, cron
 	singleton.CronShared = singleton.NewCronClass()
 
 	t.Cleanup(func() {
-		if singleton.CronShared != nil && singleton.CronShared.Cron != nil {
-			singleton.CronShared.Stop()
-		}
-		sqlDB.Close()
+		singleton.CronShared.Close()
+		_ = sqlDB.Close()
 		singleton.DB = originalDB
 		singleton.Conf = originalConf
 		singleton.Loc = originalLoc
+		singleton.Localizer = originalLocalizer
+		singleton.NotificationShared = originalNotification
+		singleton.ServiceSentinelShared = originalServiceSentinel
 		singleton.ServerShared = originalServerShared
 		singleton.CronShared = originalCronShared
 		singleton.UserLock.Lock()
@@ -356,6 +409,27 @@ func connectRequestTaskSecurityTaskStreamWithSendHook(t *testing.T, serverID uin
 		t.Fatalf("server %d not found", serverID)
 	}
 	server.SetTaskStream(&requestTaskSecurityStream{ctx: context.Background(), sendErr: sendErr, onSend: onSend})
+}
+
+// dispatchRequestTaskSecurityCron runs a scheduled cron with the server online
+// and waits until its task is sent, as a result is only accepted for a
+// dispatched task.
+func dispatchRequestTaskSecurityCron(t *testing.T, cronTask *model.Cron, serverID uint64) {
+	t.Helper()
+
+	sent := make(chan struct{}, 1)
+	connectRequestTaskSecurityTaskStreamWithSendHook(t, serverID, nil, func(task *pb.Task) {
+		if task.GetId() == cronTask.ID && task.GetType() == model.TaskTypeCommand {
+			sent <- struct{}{}
+		}
+	})
+	singleton.CronTrigger(cronTask)()
+
+	select {
+	case <-sent:
+	case <-time.After(time.Second):
+		t.Fatalf("expected cron task %d to be dispatched to server %d", cronTask.ID, serverID)
+	}
 }
 
 func runRequestTaskSecurityResult(t *testing.T, secret string, uuid string, result *pb.TaskResult) {
