@@ -1,5 +1,5 @@
 {
-    "nezha": "哪吒监控",
+    "nezha": "运维控制台",
     "theme": {
         "light": "亮色",
         "dark": "暗色",
@@ -293,6 +293,7 @@
     "Status": "状态",
     "ServerID": "服务器 ID",
     "CreatedAt": "创建时间",
+    "LastActive": "最近上线时间",
     "BatchMoveServer": "批量转移服务器所有者",
     "Servers": "服务器",
     "ToUser": "目标用户",

@@ -1,5 +1,5 @@
+import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav"
 import { useMainStore } from "@/hooks/useMainStore"
-import { cn } from "@/lib/utils"
 import {
     Activity,
     ArrowLeftRight,
@@ -17,17 +17,14 @@ import {
     Users,
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
-import { Link, useLocation } from "react-router-dom"
-import { buttonVariants } from "./ui/button"
-import { ScrollArea } from "./ui/scroll-area"
-import { Separator } from "./ui/separator"
+import { useLocation } from "react-router-dom"
 
 interface SidebarProps {
     className?: string
     onItemClick?: () => void
 }
 
-export function Sidebar({ className, onItemClick }: SidebarProps) {
+export function Sidebar({ onItemClick }: SidebarProps) {
     const { t } = useTranslation()
     const location = useLocation()
     const profile = useMainStore((s) => s.profile)
@@ -104,58 +101,33 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
     }
 
     return (
-        <aside
-            className={cn(
-                "flex h-full w-64 flex-col border-r bg-sidebar text-sidebar-foreground",
-                className,
-            )}
+        <SideNav
+            aria-label={t("nezha")}
+            collapsible
+            resizable={{
+                defaultWidth: 244,
+                minWidth: 200,
+                maxWidth: 340,
+                autoSaveId: "nezha-astryx-sidenav",
+            }}
         >
-            <div className="flex h-14 items-center gap-2 border-b px-4">
-                <img className="h-5 w-5" src="/dashboard/logo.svg" alt="logo" />
-                <div className="flex flex-col leading-none">
-                    <span className="text-sm font-semibold tracking-tight">{t("nezha")}</span>
-                    <span className="text-[11px] text-muted-foreground">Dashboard</span>
-                </div>
-            </div>
-
-            <ScrollArea className="flex-1 px-3 py-3">
-                <nav className="flex flex-col gap-4">
-                    {groups.map((group, gi) => (
-                        <div key={gi} className="flex flex-col gap-1">
-                            <p className="px-2 text-xs font-medium text-muted-foreground">
-                                {group.label}
-                            </p>
-                            <div className="flex flex-col gap-0.5">
-                                {group.items.map((item, ii) => {
-                                    const active = isActive(item)
-                                    const Icon = item.icon
-                                    return (
-                                        <Link
-                                            key={ii}
-                                            to={item.href}
-                                            onClick={onItemClick}
-                                            className={cn(
-                                                buttonVariants({
-                                                    variant: active ? "secondary" : "ghost",
-                                                    size: "sm",
-                                                }),
-                                                "justify-start gap-2 px-2",
-                                                active
-                                                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                                                    : "text-sidebar-foreground/80",
-                                            )}
-                                        >
-                                            <Icon className="h-4 w-4 shrink-0" />
-                                            <span className="truncate">{item.label}</span>
-                                        </Link>
-                                    )
-                                })}
-                            </div>
-                            {gi < groups.length - 1 && <Separator className="mt-3" />}
-                        </div>
-                    ))}
-                </nav>
-            </ScrollArea>
-        </aside>
+            {groups.map((group, gi) => (
+                <SideNavSection key={gi} title={group.label}>
+                    {group.items.map((item, ii) => {
+                        const Icon = item.icon
+                        return (
+                            <SideNavItem
+                                key={ii}
+                                label={item.label}
+                                href={item.href}
+                                icon={<Icon className="h-4 w-4" />}
+                                isSelected={isActive(item)}
+                                onClick={onItemClick}
+                            />
+                        )
+                    })}
+                </SideNavSection>
+            ))}
+        </SideNav>
     )
 }

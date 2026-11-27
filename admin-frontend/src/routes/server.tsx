@@ -1,20 +1,25 @@
+import { Badge } from "@astryxdesign/core/Badge"
+import { Card } from "@astryxdesign/core/Card"
+import { Heading } from "@astryxdesign/core/Heading"
 import { swrFetcher } from "@/api/api"
 import { deleteServer, forceUpdateServer } from "@/api/server"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { BatchMoveServerIcon } from "@/components/batch-move-server-icon"
-import { CopyButton } from "@/components/copy-button"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { InstallCommandsMenu } from "@/components/install-commands"
-import { NoteMenu } from "@/components/note-menu"
 import { ServerCard } from "@/components/server"
 import { ServerConfigCard } from "@/components/server-config"
 import { ServerConfigCardBatch } from "@/components/server-config-batch"
+import { ServerPortForwardDialog } from "@/components/server-port-forward-dialog"
 import { AIOpsTerminalButton, TerminalButton } from "@/components/terminal-buttons"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -29,14 +34,23 @@ import { IconButton } from "@/components/xui/icon-button"
 import { useServer } from "@/hooks/useServer"
 import { isServerOnline, sortServersOnlineFirst } from "@/lib/server-status"
 import { joinIP } from "@/lib/utils"
-import { ModelServerTaskResponse, ModelServer as Server } from "@/types"
+import { ModelPortForward, ModelServerTaskResponse, ModelServer as Server } from "@/types"
 import { ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table"
-import { Radar } from "lucide-react"
-import { useEffect, useMemo } from "react"
+import copy from "copy-to-clipboard"
+import { ArrowLeftRight, Copy, Radar, StickyNote } from "lucide-react"
+import { DateTime } from "luxon"
+import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import useSWR from "swr"
+
+function formatServerTime(value?: string) {
+    if (!value) return "-"
+    const dt = DateTime.fromISO(value)
+    if (!dt.isValid || dt.year <= 1970) return "-"
+    return dt.toFormat("yyyy-MM-dd HH:mm:ss")
+}
 
 export default function ServerPage() {
     const { t } = useTranslation()
@@ -45,7 +59,23 @@ export default function ServerPage() {
         revalidateOnReconnect: false,
         refreshInterval: 30_000,
     })
+    const { data: portForwards, mutate: mutatePortForwards } = useSWR<ModelPortForward[]>(
+        "/api/v1/port-forward",
+        swrFetcher,
+        { revalidateOnFocus: false },
+    )
     const { serverGroups } = useServer()
+    const [portForwardServerId, setPortForwardServerId] = useState<number | null>(null)
+
+    const portForwardMap = useMemo(() => {
+        const map = new Map<number, ModelPortForward[]>()
+        for (const pf of portForwards ?? []) {
+            const list = map.get(pf.server_id)
+            if (list) list.push(pf)
+            else map.set(pf.server_id, [pf])
+        }
+        return map
+    }, [portForwards])
 
     useEffect(() => {
         if (error)
@@ -176,29 +206,57 @@ export default function ServerPage() {
             accessorFn: (row) => row.host.version || t("Unknown"),
         },
         {
-            header: t("EnableDDNS"),
-            accessorKey: "enableDDNS",
-            accessorFn: (row) => row.enable_ddns ?? false,
+            id: "created_at",
+            header: t("CreatedAt"),
+            accessorKey: "created_at",
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                    {formatServerTime(row.original.created_at)}
+                </span>
+            ),
         },
         {
-            header: t("HideForGuest"),
-            accessorKey: "hideForGuest",
-            accessorFn: (row) => row.hide_for_guest ?? false,
+            id: "last_active",
+            header: t("LastActive"),
+            accessorKey: "last_active",
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                    {formatServerTime(row.original.last_active)}
+                </span>
+            ),
         },
         {
-            id: "note",
-            header: t("Note"),
+            id: "port_forward",
+            header: t("PortForward"),
             cell: ({ row }) => {
                 const s = row.original
-                return <NoteMenu note={{ private: s.note, public: s.public_note }} />
-            },
-        },
-        {
-            id: "uuid",
-            header: "UUID",
-            cell: ({ row }) => {
-                const s = row.original
-                return <CopyButton text={s.uuid} />
+                const rules = portForwardMap.get(s.id) ?? []
+                const enabledCount = rules.filter((r) => r.enabled).length
+                return (
+                    <button
+                        type="button"
+                        onClick={() => setPortForwardServerId(s.id)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium transition-colors cursor-pointer ${
+                            enabledCount > 0
+                                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400"
+                                : "border-border bg-muted/40 text-muted-foreground hover:bg-muted"
+                        }`}
+                        title={
+                            rules.length > 0
+                                ? `已开启 ${enabledCount} / 共 ${rules.length} 条端口转发，点击管理`
+                                : "点击添加端口转发"
+                        }
+                    >
+                        <ArrowLeftRight className="h-3 w-3" />
+                        <span className="font-mono">
+                            {enabledCount > 0
+                                ? enabledCount
+                                : rules.length > 0
+                                  ? `0/${rules.length}`
+                                  : "0"}
+                        </span>
+                    </button>
+                )
             },
         },
         {
@@ -206,6 +264,14 @@ export default function ServerPage() {
             header: t("Actions"),
             cell: ({ row }) => {
                 const s = row.original
+                const copyNote = (label: string, text?: string) => {
+                    if (!text) {
+                        toast.warning(t("EmptyNote"))
+                        return
+                    }
+                    copy(text)
+                    toast.success(`${t("Note")} (${label})`, { description: text })
+                }
                 return (
                     <ActionButtonGroup
                         className="flex gap-2"
@@ -240,6 +306,33 @@ export default function ServerPage() {
                                     <DropdownMenuItem asChild>
                                         <InstallCommandsMenu uuid={s.uuid} menuItem />
                                     </DropdownMenuItem>
+                                    <DropdownMenuSub>
+                                        <DropdownMenuSubTrigger>
+                                            <StickyNote className="h-4 w-4" />
+                                            {t("Note")}
+                                        </DropdownMenuSubTrigger>
+                                        <DropdownMenuSubContent>
+                                            <DropdownMenuItem
+                                                onClick={() => copyNote(t("Private"), s.note)}
+                                            >
+                                                {t("Private")}
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem
+                                                onClick={() => copyNote(t("Public"), s.public_note)}
+                                            >
+                                                {t("Public")}
+                                            </DropdownMenuItem>
+                                        </DropdownMenuSubContent>
+                                    </DropdownMenuSub>
+                                    <DropdownMenuItem
+                                        onClick={() => {
+                                            copy(s.uuid)
+                                            toast.success("UUID", { description: s.uuid })
+                                        }}
+                                    >
+                                        <Copy className="h-4 w-4" />
+                                        UUID
+                                    </DropdownMenuItem>
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         </>
@@ -253,6 +346,12 @@ export default function ServerPage() {
         return sortServersOnlineFirst(data ?? [])
     }, [data])
 
+    const onlineCount = useMemo(
+        () => dataCache.filter((s) => isServerOnline(s)).length,
+        [dataCache],
+    )
+    const offlineCount = dataCache.length - onlineCount
+
     const table = useReactTable({
         data: dataCache,
         columns,
@@ -262,9 +361,12 @@ export default function ServerPage() {
     const selectedRows = table.getSelectedRowModel().rows
 
     return (
-        <div className="w-full">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-3 mb-3">
-                <h1 className="text-3xl font-bold tracking-tight">{t("Server")}</h1>
+        <div className="w-full flex flex-col gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-3">
+                <div className="flex items-center gap-2.5">
+                    <Heading level={1}>{t("Server")}</Heading>
+                    <Badge label={`${dataCache.length}`} />
+                </div>
                 <HeaderButtonGroup
                     className="flex gap-2 flex-wrap shrink-0"
                     delete={{
@@ -316,7 +418,39 @@ export default function ServerPage() {
                     <InstallCommandsMenu className="shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] bg-blue-700 text-white hover:bg-blue-600 dark:hover:bg-blue-800 rounded-lg" />
                 </HeaderButtonGroup>
             </div>
-            <div className="rounded-md border overflow-x-auto">
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Card padding={4}>
+                    <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-muted-foreground">{t("Server")}</span>
+                        <Badge label="Total" />
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tabular-nums">{dataCache.length}</div>
+                </Card>
+                <Card padding={4}>
+                    <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-muted-foreground">
+                            {t("EventOnline")}
+                        </span>
+                        <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {onlineCount}
+                    </div>
+                </Card>
+                <Card padding={4}>
+                    <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-muted-foreground">{t("Offline")}</span>
+                        <span className="inline-flex h-2 w-2 rounded-full bg-zinc-400 dark:bg-zinc-600" />
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tabular-nums text-muted-foreground">
+                        {offlineCount}
+                    </div>
+                </Card>
+            </div>
+
+            <Card padding={0}>
+                <div className="overflow-x-auto">
                 <Table className="min-w-[960px]">
                     <TableHeader className="sticky top-0 bg-background z-10">
                         {table.getHeaderGroups().map((headerGroup) => (
@@ -368,7 +502,26 @@ export default function ServerPage() {
                         )}
                     </TableBody>
                 </Table>
-            </div>
+                </div>
+            </Card>
+
+            <ServerPortForwardDialog
+                server={
+                    portForwardServerId !== null
+                        ? (dataCache.find((s) => s.id === portForwardServerId) ?? null)
+                        : null
+                }
+                rules={
+                    portForwardServerId !== null
+                        ? (portForwardMap.get(portForwardServerId) ?? [])
+                        : []
+                }
+                open={portForwardServerId !== null}
+                onOpenChange={(open) => {
+                    if (!open) setPortForwardServerId(null)
+                }}
+                onMutate={mutatePortForwards}
+            />
         </div>
     )
 }

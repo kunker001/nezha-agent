@@ -1,4 +1,8 @@
+import { LinkProvider, type LinkComponentType } from "@astryxdesign/core/Link"
+import { Theme as AstryxTheme } from "@astryxdesign/core/theme"
+import { neutralTheme } from "@astryxdesign/theme-neutral/built"
 import { createContext, useContext, useEffect, useState } from "react"
+import { Link as RouterLink, type LinkProps as RouterLinkProps } from "react-router-dom"
 
 export type Theme = "dark" | "light" | "system"
 
@@ -19,6 +23,15 @@ const initialState: ThemeProviderState = {
 }
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState)
+
+type AstryxRouterLinkProps = Omit<RouterLinkProps, "to"> & {
+    href?: string
+    to?: RouterLinkProps["to"]
+}
+
+function AstryxRouterLink({ href, to, ...rest }: AstryxRouterLinkProps) {
+    return <RouterLink to={to ?? href ?? "#"} {...rest} />
+}
 
 export function ThemeProvider({
     children,
@@ -49,15 +62,19 @@ export function ThemeProvider({
 
     const value = {
         theme,
-        setTheme: (theme: Theme) => {
-            localStorage.setItem(storageKey, theme)
-            setTheme(theme)
+        setTheme: (nextTheme: Theme) => {
+            localStorage.setItem(storageKey, nextTheme)
+            setTheme(nextTheme)
         },
     }
 
     return (
         <ThemeProviderContext.Provider {...props} value={value}>
-            {children}
+            <AstryxTheme theme={neutralTheme} mode={theme}>
+                <LinkProvider component={AstryxRouterLink as unknown as LinkComponentType}>
+                    {children}
+                </LinkProvider>
+            </AstryxTheme>
         </ThemeProviderContext.Provider>
     )
 }

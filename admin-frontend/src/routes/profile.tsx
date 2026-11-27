@@ -1,7 +1,7 @@
 import { Oauth2RequestType, getOauth2RedirectURL, unbindOauth2 } from "@/api/oauth2"
 import { getProfile } from "@/api/user"
 import { ProfileCard } from "@/components/profile"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -61,12 +61,8 @@ export default function ProfilePage() {
             <Card>
                 <CardHeader className="flex-row items-center gap-4 space-y-0">
                     <Avatar className="h-16 w-16 rounded-lg">
-                        <AvatarImage
-                            src={`https://api.dicebear.com/7.x/notionists/svg?seed=${profile.username}`}
-                            alt={profile.username}
-                        />
-                        <AvatarFallback className="rounded-lg text-base">
-                            {profile.username.substring(0, 2).toUpperCase()}
+                        <AvatarFallback className="rounded-lg bg-primary text-primary-foreground text-xl font-semibold">
+                            {(profile.username.trim().charAt(0) || "U").toUpperCase()}
                         </AvatarFallback>
                     </Avatar>
                     <div className="min-w-0 space-y-1">

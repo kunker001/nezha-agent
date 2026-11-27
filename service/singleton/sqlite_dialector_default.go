@@ -1,4 +1,4 @@
-//go:build !agentcompat || !linux
+//go:build cgo && (!agentcompat || !linux)
 
 package singleton
 

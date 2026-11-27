@@ -1,12 +1,12 @@
+import { AppShell } from "@astryxdesign/core/AppShell"
 import Header from "@/components/header"
 import { Sidebar } from "@/components/sidebar"
 import { ThemeProvider } from "@/components/theme-provider"
-import { Drawer, DrawerContent } from "@/components/ui/drawer"
 import { Toaster } from "@/components/ui/sonner"
 import useSetting from "@/hooks/useSetting"
 import i18n from "@/lib/i18n"
 import { InjectContext } from "@/lib/inject"
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { Outlet, useLocation } from "react-router-dom"
 
@@ -14,11 +14,10 @@ export default function Root() {
     const { t } = useTranslation()
     const { data: settingData, error } = useSetting()
     const location = useLocation()
-    const [mobileOpen, setMobileOpen] = useState(false)
 
     useEffect(() => {
-        document.title = settingData?.config?.site_name || "哪吒监控 Nezha Monitoring"
-    }, [settingData?.config?.site_name])
+        document.title = settingData?.config?.site_name || t("nezha")
+    }, [settingData?.config?.site_name, t])
 
     useEffect(() => {
         if (settingData?.config?.custom_code_dashboard) {
@@ -62,49 +61,19 @@ export default function Root() {
 
     return (
         <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-            <div className="flex h-svh w-full overflow-hidden bg-background">
-                <Sidebar className="hidden md:flex" />
-
-                <div className="flex min-w-0 flex-1 flex-col">
-                    <Header onMenuClick={() => setMobileOpen(true)} />
-
-                    <main
-                        className={
-                            isTerminalPage
-                                ? "min-h-0 flex-1 overflow-hidden"
-                                : "flex-1 overflow-y-auto"
-                        }
-                    >
-                        <div
-                            className={
-                                isTerminalPage
-                                    ? "h-full min-h-0 p-2 md:p-3"
-                                    : "w-full p-2 md:p-3"
-                            }
-                        >
-                            <Outlet />
-                        </div>
-
-                        {!isTerminalPage && (
-                            <footer className="pb-3 text-center text-xs text-muted-foreground">
-                                © 2019–{new Date().getFullYear()} {t("nezha")}{" "}
-                                {settingData?.version}
-                            </footer>
-                        )}
-                    </main>
-                </div>
-            </div>
-
-            <Drawer open={mobileOpen} onOpenChange={setMobileOpen}>
-                <DrawerContent className="max-h-[90vh] p-0">
-                    <div className="overflow-y-auto">
-                        <Sidebar
-                            className="w-full border-r-0"
-                            onItemClick={() => setMobileOpen(false)}
-                        />
+            <AppShell
+                variant="elevated"
+                height="fill"
+                topNav={<Header />}
+                sideNav={<Sidebar />}
+                contentPadding={isTerminalPage ? 2 : 4}
+            >
+                <div className={isTerminalPage ? "h-full min-h-0" : "flex min-h-full flex-col"}>
+                    <div className={isTerminalPage ? "h-full min-h-0" : "flex-1"}>
+                        <Outlet />
                     </div>
-                </DrawerContent>
-            </Drawer>
+                </div>
+            </AppShell>
 
             <Toaster richColors closeButton position="top-center" />
         </ThemeProvider>

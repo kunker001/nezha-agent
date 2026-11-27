@@ -1,3 +1,5 @@
+import { Card } from "@astryxdesign/core/Card"
+import { Heading } from "@astryxdesign/core/Heading"
 import { swrFetcher } from "@/api/api"
 import {
     clearCaptureSession,
@@ -422,8 +424,8 @@ export default function CapturePage() {
             {/* Header + Server Selector */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                    <Radar className="h-6 w-6 text-primary" />
-                    <h1 className="text-2xl font-bold tracking-tight">{t("PacketCapture")}</h1>
+                    <Radar className="h-5 w-5 text-primary" />
+                    <Heading level={1}>{t("PacketCapture")}</Heading>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -522,7 +524,8 @@ export default function CapturePage() {
             )}
 
             {/* Capture Toolbar */}
-            <div className="rounded-md border bg-card p-3 flex flex-col gap-2.5">
+            <Card padding={3}>
+            <div className="flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="flex items-center gap-1.5">
                         <span className="text-xs text-muted-foreground whitespace-nowrap">监听网卡</span>
@@ -695,9 +698,11 @@ export default function CapturePage() {
                     </label>
                 </div>
             </div>
+            </Card>
 
             {/* Packet Table Panel */}
-            <div className="rounded-md border bg-card flex flex-col overflow-hidden">
+            <Card padding={0}>
+            <div className="flex flex-col overflow-hidden">
                 {/* Metrics + Search Strip */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-3">
@@ -822,6 +827,7 @@ export default function CapturePage() {
                     )}
                 </div>
             </div>
+            </Card>
 
             {/* Bottom Packet Dissection & Hex Dump */}
             {(packetDetail || loadingDetail) && (

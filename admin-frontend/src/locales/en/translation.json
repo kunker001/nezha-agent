@@ -1,5 +1,5 @@
 {
-    "nezha": "Nezha Monitoring",
+    "nezha": "Ops Console",
     "theme": {
         "light": "Light",
         "dark": "Dark",
@@ -293,6 +293,7 @@
     "Status": "Status",
     "ServerID": "Server ID",
     "CreatedAt": "Created At",
+    "LastActive": "Last Active",
     "BatchMoveServer": "Batch Move Server Owner",
     "Servers": "Servers",
     "ToUser": "To User",

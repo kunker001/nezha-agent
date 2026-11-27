@@ -4,7 +4,6 @@ import {
     Card,
     CardContent,
     CardDescription,
-    CardFooter,
     CardHeader,
     CardTitle,
 } from "@/components/ui/card"
@@ -66,13 +65,15 @@ function Login() {
         }
     }
 
-    const siteName = settingData?.config?.site_name || "Nezha"
+    const siteName = settingData?.config?.site_name || t("nezha")
     const providers = settingData?.config?.oauth2_providers ?? []
 
     return (
         <div className="flex w-full max-w-sm flex-col gap-6">
             <div className="flex flex-col items-center gap-2 text-center">
-                <img className="h-8 w-8" src="/dashboard/logo.svg" alt="logo" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground text-base font-semibold">
+                    {(siteName.trim().charAt(0) || "O").toUpperCase()}
+                </div>
                 <h1 className="text-xl font-semibold tracking-tight">{siteName}</h1>
                 <p className="text-sm text-muted-foreground">Sign in to your account</p>
             </div>
@@ -155,11 +156,6 @@ function Login() {
                         </div>
                     )}
                 </CardContent>
-                <CardFooter className="justify-center">
-                    <p className="text-xs text-muted-foreground">
-                        © 2019–{new Date().getFullYear()} {t("nezha")}
-                    </p>
-                </CardFooter>
             </Card>
         </div>
     )
