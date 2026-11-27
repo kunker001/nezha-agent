@@ -79,7 +79,14 @@ $staticDir = Join-Path $stageDir "data/static"
 New-Item -ItemType Directory -Force -Path $staticDir | Out-Null
 Copy-Item (Join-Path $repoRoot "data/static/*") $staticDir -Recurse -Force
 
-Push-Location (Split-Path $stageRoot)
+$tcpdumpBinsSrc = Join-Path $repoRoot "pkg/packetcapture/bins"
+if (Test-Path $tcpdumpBinsSrc) {
+    $tcpdumpStaticDir = Join-Path $staticDir "tcpdump"
+    New-Item -ItemType Directory -Force -Path $tcpdumpStaticDir | Out-Null
+    Copy-Item (Join-Path $tcpdumpBinsSrc "*.gz") $tcpdumpStaticDir -Force
+}
+
+Push-Location $stageRoot
 try {
     Invoke-Step "Create archive" { tar -czf $archive $packageName }
 }

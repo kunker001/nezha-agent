@@ -13,6 +13,7 @@ import { ServerConfigCardBatch } from "@/components/server-config-batch"
 import { ServerPortForwardDialog } from "@/components/server-port-forward-dialog"
 import { AIOpsTerminalButton, TerminalButton } from "@/components/terminal-buttons"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Input } from "@/components/ui/input"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -37,7 +38,7 @@ import { joinIP } from "@/lib/utils"
 import { ModelPortForward, ModelServerTaskResponse, ModelServer as Server } from "@/types"
 import { ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table"
 import copy from "copy-to-clipboard"
-import { ArrowLeftRight, Copy, Radar, StickyNote } from "lucide-react"
+import { ArrowLeftRight, Copy, Radar, Search, StickyNote, X } from "lucide-react"
 import { DateTime } from "luxon"
 import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -66,6 +67,8 @@ export default function ServerPage() {
     )
     const { serverGroups } = useServer()
     const [portForwardServerId, setPortForwardServerId] = useState<number | null>(null)
+    const [searchQuery, setSearchQuery] = useState("")
+    const [statusFilter, setStatusFilter] = useState<"all" | "online" | "offline">("all")
 
     const portForwardMap = useMemo(() => {
         const map = new Map<number, ModelPortForward[]>()
@@ -352,8 +355,32 @@ export default function ServerPage() {
     )
     const offlineCount = dataCache.length - onlineCount
 
+    const filteredData = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase()
+        return dataCache.filter((s) => {
+            if (statusFilter === "online" && !isServerOnline(s)) return false
+            if (statusFilter === "offline" && isServerOnline(s)) return false
+            if (!q) return true
+            const ip = (joinIP(s.geoip?.ip) || "").toLowerCase()
+            const groupNames = (serverGroups ?? [])
+                .filter((sg) => sg.servers?.includes(s.id))
+                .map((sg) => (sg.group?.name || "").toLowerCase())
+            return (
+                String(s.id).includes(q) ||
+                (s.name || "").toLowerCase().includes(q) ||
+                ip.includes(q) ||
+                (s.uuid || "").toLowerCase().includes(q) ||
+                (s.owner?.username || "").toLowerCase().includes(q) ||
+                (s.host?.version || "").toLowerCase().includes(q) ||
+                (s.note || "").toLowerCase().includes(q) ||
+                (s.public_note || "").toLowerCase().includes(q) ||
+                groupNames.some((g) => g.includes(q))
+            )
+        })
+    }, [dataCache, searchQuery, statusFilter, serverGroups])
+
     const table = useReactTable({
-        data: dataCache,
+        data: filteredData,
         columns,
         getCoreRowModel: getCoreRowModel(),
     })
@@ -450,6 +477,49 @@ export default function ServerPage() {
             </div>
 
             <Card padding={0}>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5">
+                    <div className="relative w-full sm:w-80">
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                            className="h-8 pl-8 pr-8 text-xs"
+                            placeholder="搜索名称 / IP / ID / UUID / 分组 / 备注..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                onClick={() => setSearchQuery("")}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                aria-label="Clear search"
+                            >
+                                <X className="h-3.5 w-3.5" />
+                            </button>
+                        )}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs">
+                        {(
+                            [
+                                { key: "all", label: `全部 (${dataCache.length})` },
+                                { key: "online", label: `${t("EventOnline")} (${onlineCount})` },
+                                { key: "offline", label: `${t("Offline")} (${offlineCount})` },
+                            ] as const
+                        ).map((item) => (
+                            <button
+                                key={item.key}
+                                type="button"
+                                onClick={() => setStatusFilter(item.key)}
+                                className={`rounded-md border px-2.5 py-1 transition-colors cursor-pointer ${
+                                    statusFilter === item.key
+                                        ? "border-primary bg-primary text-primary-foreground"
+                                        : "border-border bg-background text-muted-foreground hover:bg-muted"
+                                }`}
+                            >
+                                {item.label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
                 <div className="overflow-x-auto">
                 <Table className="min-w-[960px]">
                     <TableHeader className="sticky top-0 bg-background z-10">
