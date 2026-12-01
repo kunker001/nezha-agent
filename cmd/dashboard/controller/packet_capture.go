@@ -31,13 +31,16 @@ const (
 	captureMaxActivePerUser      = 4
 	captureStoppedRetention      = 15 * time.Minute
 	captureAgentAttachTimeout    = 20 * time.Second
-	captureBatchFlushInterval    = 120 * time.Millisecond
+	captureBatchFlushInterval    = 180 * time.Millisecond
+	captureMaxLiveBatchSummaries = 250
+	captureMaxInitialSummaries   = 2000
 )
 
 type captureWSMessage struct {
-	Type  string `json:"type"`
-	Data  any    `json:"data,omitempty"`
-	Error string `json:"error,omitempty"`
+	Type  string                      `json:"type"`
+	Data  any                         `json:"data,omitempty"`
+	Stats *packetcapture.CaptureStats `json:"stats,omitempty"`
+	Error string                      `json:"error,omitempty"`
 }
 
 type captureLogItem struct {
@@ -76,6 +79,9 @@ type captureSession struct {
 	stopErr      string
 	cleanupTimer *time.Timer
 	stopOnce     sync.Once
+	doneInit     sync.Once
+	doneOnce     sync.Once
+	doneCh       chan struct{}
 
 	subMu       sync.Mutex
 	subscribers map[chan captureWSMessage]struct{}
@@ -125,7 +131,27 @@ func (m *captureSessionManager) add(s *captureSession) {
 func (s *captureSession) isRunning() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.stats.Running
+	return s.stats.Running && !s.stopFlag && !s.stopped
+}
+
+func (s *captureSession) isStopRequested() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.stopFlag || s.stopped
+}
+
+func (s *captureSession) waitDone() <-chan struct{} {
+	s.doneInit.Do(func() {
+		s.doneCh = make(chan struct{})
+	})
+	return s.doneCh
+}
+
+func (s *captureSession) markDone() {
+	_ = s.waitDone()
+	s.doneOnce.Do(func() {
+		close(s.doneCh)
+	})
 }
 
 func (s *captureSession) subscribe() (chan captureWSMessage, func()) {
@@ -180,8 +206,12 @@ func (s *captureSession) snapshotStats() packetcapture.CaptureStats {
 func (s *captureSession) snapshotSummaries() []packetcapture.PacketSummary {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]packetcapture.PacketSummary, len(s.packets))
-	for i, p := range s.packets {
+	pktSlice := s.packets
+	if len(pktSlice) > captureMaxInitialSummaries {
+		pktSlice = pktSlice[len(pktSlice)-captureMaxInitialSummaries:]
+	}
+	out := make([]packetcapture.PacketSummary, len(pktSlice))
+	for i, p := range pktSlice {
 		out[i] = p.Summary
 	}
 	return out
@@ -210,20 +240,25 @@ func (s *captureSession) stop() {
 	s.stopOnce.Do(func() {
 		s.mu.Lock()
 		s.stopFlag = true
+		s.stats.Running = false
 		agentIo := s.agentIo
 		s.mu.Unlock()
 
 		if agentIo != nil {
-			// Send Ctrl-C (SIGINT) with TerminalGRPC 0x00 data prefix so tcpdump flushes cleanly.
+			// Send Ctrl-C (SIGINT) with TerminalGRPC 0x00 data prefix so tcpdump exits promptly,
+			// then force-close the stream shortly after if the remote PTY has not closed yet.
 			_, _ = agentIo.Write([]byte{0x00, 0x03})
-			time.AfterFunc(400*time.Millisecond, func() {
+			time.AfterFunc(100*time.Millisecond, func() {
 				_ = agentIo.Close()
 				if rpc.NezhaHandlerSingleton != nil {
 					_ = rpc.NezhaHandlerSingleton.CloseStream(s.ID)
 				}
 			})
-		} else if rpc.NezhaHandlerSingleton != nil {
-			_ = rpc.NezhaHandlerSingleton.CloseStream(s.ID)
+		} else {
+			if rpc.NezhaHandlerSingleton != nil {
+				_ = rpc.NezhaHandlerSingleton.CloseStream(s.ID)
+			}
+			s.finish(nil)
 		}
 	})
 }
@@ -232,9 +267,11 @@ func (s *captureSession) finish(err error) {
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
+		s.markDone()
 		return
 	}
 	s.stopped = true
+	s.stopFlag = true
 	s.stats.Running = false
 	if err != nil {
 		s.stopErr = err.Error()
@@ -266,9 +303,11 @@ func (s *captureSession) finish(err error) {
 		msg.Error = err.Error()
 	}
 	s.broadcast(msg)
+	s.markDone()
 }
 
 func (s *captureSession) runPump(agentIo io.ReadWriteCloser, ptyScript string) {
+	_ = s.waitDone()
 	s.mu.Lock()
 	if s.stopFlag || s.stopped {
 		s.mu.Unlock()
@@ -289,53 +328,77 @@ func (s *captureSession) runPump(agentIo io.ReadWriteCloser, ptyScript string) {
 	var batchMu sync.Mutex
 	batch := make([]packetcapture.PacketSummary, 0, 64)
 	stopFlusher := make(chan struct{})
+	flusherDone := make(chan struct{})
 
 	go func() {
+		defer close(flusherDone)
 		ticker := time.NewTicker(captureBatchFlushInterval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ticker.C:
+				if s.isStopRequested() {
+					return
+				}
 				batchMu.Lock()
 				var toSend []packetcapture.PacketSummary
 				if len(batch) > 0 {
-					toSend = batch
+					if len(batch) > captureMaxLiveBatchSummaries {
+						toSend = append([]packetcapture.PacketSummary(nil), batch[len(batch)-captureMaxLiveBatchSummaries:]...)
+					} else {
+						toSend = batch
+					}
 					batch = make([]packetcapture.PacketSummary, 0, 64)
 				}
 				batchMu.Unlock()
-				if len(toSend) > 0 {
-					s.broadcast(captureWSMessage{Type: "packets", Data: toSend})
+				st := s.snapshotStats()
+				if !st.Running {
+					return
 				}
-				s.broadcast(captureWSMessage{Type: "stats", Data: s.snapshotStats()})
+				if len(toSend) > 0 {
+					s.broadcast(captureWSMessage{Type: "packets", Data: toSend, Stats: &st})
+				} else {
+					s.broadcast(captureWSMessage{Type: "stats", Data: st})
+				}
 			case <-stopFlusher:
 				batchMu.Lock()
-				toSend := batch
+				var toSend []packetcapture.PacketSummary
+				if len(batch) > captureMaxLiveBatchSummaries {
+					toSend = append([]packetcapture.PacketSummary(nil), batch[len(batch)-captureMaxLiveBatchSummaries:]...)
+				} else {
+					toSend = batch
+				}
 				batch = nil
 				batchMu.Unlock()
 				if len(toSend) > 0 {
-					s.broadcast(captureWSMessage{Type: "packets", Data: toSend})
+					st := s.snapshotStats()
+					s.broadcast(captureWSMessage{Type: "packets", Data: toSend, Stats: &st})
 				}
 				return
 			}
 		}
 	}()
-	defer close(stopFlusher)
+	stopFlushOnce := sync.OnceFunc(func() {
+		close(stopFlusher)
+		<-flusherDone
+	})
+	defer stopFlushOnce()
 
 	framed := packetcapture.NewFramedBase64Stream(agentIo)
 	sr, err := packetcapture.NewStreamReader(framed)
 	if err != nil {
-		s.mu.RLock()
-		stopped := s.stopFlag
-		s.mu.RUnlock()
-		if stopped {
+		if s.isStopRequested() {
+			stopFlushOnce()
 			s.finish(nil)
 			return
 		}
 		time.Sleep(150 * time.Millisecond)
 		if stderr := framed.TrailingStderr(); stderr != "" {
+			stopFlushOnce()
 			s.finish(fmt.Errorf("tcpdump error: %s", stderr))
 			return
 		}
+		stopFlushOnce()
 		s.finish(err)
 		return
 	}
@@ -351,17 +414,25 @@ func (s *captureSession) runPump(agentIo io.ReadWriteCloser, ptyScript string) {
 
 	seq := 0
 	for {
+		if s.isStopRequested() {
+			stopFlushOnce()
+			s.finish(nil)
+			return
+		}
 		seq++
 		pkt, rerr := sr.ReadNext(seq)
 		if rerr != nil {
-			s.mu.RLock()
-			stopped := s.stopFlag
-			s.mu.RUnlock()
-			if stopped || errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
+			stopFlushOnce()
+			if s.isStopRequested() || errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
 				s.finish(nil)
 			} else {
 				s.finish(rerr)
 			}
+			return
+		}
+		if s.isStopRequested() {
+			stopFlushOnce()
+			s.finish(nil)
 			return
 		}
 
@@ -387,6 +458,9 @@ func (s *captureSession) runPump(agentIo io.ReadWriteCloser, ptyScript string) {
 
 		if reachedMax {
 			s.stop()
+			stopFlushOnce()
+			s.finish(nil)
+			return
 		}
 	}
 }
@@ -690,7 +764,13 @@ func stopCaptureSession(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	session.stop()
-	return session.snapshotStats(), nil
+	select {
+	case <-session.waitDone():
+	case <-time.After(250 * time.Millisecond):
+	}
+	st := session.snapshotStats()
+	st.Running = false
+	return st, nil
 }
 
 func clearCaptureSession(c *gin.Context) (any, error) {
@@ -713,10 +793,21 @@ func getCapturePacketDetail(c *gin.Context) (*packetcapture.PacketDetail, error)
 	}
 	session.mu.RLock()
 	defer session.mu.RUnlock()
-	if no > len(session.packets) {
+	var target *packetcapture.RawPacket
+	if no <= len(session.packets) && session.packets[no-1].No == no {
+		target = session.packets[no-1]
+	} else {
+		for _, p := range session.packets {
+			if p.No == no {
+				target = p
+				break
+			}
+		}
+	}
+	if target == nil {
 		return nil, fmt.Errorf("packet #%d not found", no)
 	}
-	detail := packetcapture.DissectPacket(session.packets[no-1], true)
+	detail := packetcapture.DissectPacket(target, true)
 	return &detail, nil
 }
 

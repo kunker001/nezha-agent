@@ -111,5 +111,6 @@ export interface StartCaptureResponse {
 export interface CaptureWSMessage {
     type: "packets" | "stats" | "stopped" | "log"
     data?: unknown
+    stats?: CaptureStats
     error?: string
 }

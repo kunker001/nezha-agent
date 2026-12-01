@@ -18,6 +18,7 @@ import {
     CaptureServerEnvInfo,
     CaptureStats,
     CaptureWSMessage,
+    HexLine,
     PacketDetail,
     PacketSummary,
 } from "@/types/capture"
@@ -36,11 +37,32 @@ import {
     Square,
     Trash2,
 } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import useSWR from "swr"
+
+const MAX_UI_PACKETS = 5000
+const UI_FLUSH_INTERVAL_MS = 180
+const PACKET_ROW_HEIGHT = 28
+const PACKET_VIEWPORT_HEIGHT = 360
+const PACKET_OVERSCAN = 14
+const HEX_LINE_HEIGHT = 20
+const HEX_VIEWPORT_HEIGHT = 260
+const HEX_OVERSCAN = 12
+
+interface IndexedPacket extends PacketSummary {
+    _search: string
+}
+
+function indexPacket(p: PacketSummary): IndexedPacket {
+    const channels = p.gbChannelIds && p.gbChannelIds.length > 0 ? p.gbChannelIds.join(" ") : ""
+    return {
+        ...p,
+        _search: `${p.no} ${p.srcAddr} ${p.dstAddr} ${p.protocol} ${p.info} ${p.sipMsgType || ""} ${p.gbCmdType || ""} ${channels}`.toLowerCase(),
+    }
+}
 
 const FILTER_PRESETS = [
     { label: "全部流量", value: "" },
@@ -152,6 +174,202 @@ function protocolBadgeClass(proto: string): string {
     }
 }
 
+interface PacketRowProps {
+    packet: PacketSummary
+    selected: boolean
+    onSelect: (no: number) => void
+}
+
+const PacketRow = memo(function PacketRow({ packet, selected, onSelect }: PacketRowProps) {
+    return (
+        <tr
+            style={{ height: PACKET_ROW_HEIGHT }}
+            onClick={() => onSelect(packet.no)}
+            className={`cursor-pointer border-b border-border/50 hover:bg-muted/60 ${
+                selected ? "bg-primary/10" : ""
+            }`}
+        >
+            <td className="py-0 px-2.5 font-mono text-muted-foreground truncate">{packet.no}</td>
+            <td className="py-0 px-2.5 font-mono whitespace-nowrap truncate">{packet.timestamp}</td>
+            <td className="py-0 px-2.5 font-mono truncate" title={packet.srcAddr}>
+                {packet.srcAddr}
+            </td>
+            <td className="py-0 px-2.5 font-mono truncate" title={packet.dstAddr}>
+                {packet.dstAddr}
+            </td>
+            <td className="py-0 px-2.5">
+                <span
+                    className={`inline-flex items-center rounded border px-1.5 py-0 text-[11px] font-medium ${protocolBadgeClass(packet.protocol)}`}
+                >
+                    {packet.protocol}
+                </span>
+            </td>
+            <td className="py-0 px-2.5 font-mono truncate">{packet.length}</td>
+            <td className="py-0 px-2.5 truncate" title={packet.info}>
+                {packet.info}
+            </td>
+        </tr>
+    )
+})
+
+interface VirtualHexDumpProps {
+    lines: HexLine[]
+}
+
+const VirtualHexDump = memo(function VirtualHexDump({ lines }: VirtualHexDumpProps) {
+    const [scrollTop, setScrollTop] = useState(0)
+    const containerRef = useRef<HTMLDivElement | null>(null)
+
+    useEffect(() => {
+        setScrollTop(0)
+        if (containerRef.current) {
+            containerRef.current.scrollTop = 0
+        }
+    }, [lines])
+
+    const total = lines.length
+    const startIdx = Math.max(0, Math.floor(scrollTop / HEX_LINE_HEIGHT) - HEX_OVERSCAN)
+    const endIdx = Math.min(
+        total,
+        Math.ceil((scrollTop + HEX_VIEWPORT_HEIGHT) / HEX_LINE_HEIGHT) + HEX_OVERSCAN,
+    )
+    const topPad = startIdx * HEX_LINE_HEIGHT
+    const bottomPad = Math.max(0, (total - endIdx) * HEX_LINE_HEIGHT)
+    const visibleLines = lines.slice(startIdx, endIdx)
+
+    return (
+        <div
+            ref={containerRef}
+            onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+            className="h-[260px] overflow-auto p-2.5 font-mono text-[11px] leading-5"
+        >
+            {topPad > 0 && <div style={{ height: topPad }} />}
+            {visibleLines.map((line) => (
+                <div
+                    key={line.offset}
+                    style={{ height: HEX_LINE_HEIGHT }}
+                    className="flex gap-3 whitespace-pre hover:bg-muted/50 px-1 rounded items-center"
+                >
+                    <span className="text-muted-foreground select-none">{line.offset}</span>
+                    <span className="text-foreground">{line.hex}</span>
+                    <span className="text-emerald-600 dark:text-emerald-400">{line.ascii}</span>
+                </div>
+            ))}
+            {bottomPad > 0 && <div style={{ height: bottomPad }} />}
+        </div>
+    )
+})
+
+interface PacketDissectionPanelProps {
+    packetDetail: PacketDetail | null
+    loadingDetail: boolean
+}
+
+const PacketDissectionPanel = memo(function PacketDissectionPanel({
+    packetDetail,
+    loadingDetail,
+}: PacketDissectionPanelProps) {
+    const [expandedLayers, setExpandedLayers] = useState<Record<number, boolean>>({
+        0: true,
+        1: false,
+        2: true,
+        3: true,
+        4: true,
+    })
+
+    const toggleLayer = useCallback((idx: number) => {
+        setExpandedLayers((prev) => ({ ...prev, [idx]: !(prev[idx] ?? true) }))
+    }, [])
+
+    if (!packetDetail && !loadingDetail) return null
+
+    return (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="rounded-md border bg-card flex flex-col overflow-hidden">
+                <div className="flex items-center justify-between border-b bg-muted/30 px-3 py-2 text-xs font-medium">
+                    <span>
+                        协议层级解析 {packetDetail ? `— 帧 #${packetDetail.summary.no}` : ""}
+                    </span>
+                    <div className="flex items-center gap-2">
+                        {loadingDetail && packetDetail && (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                        )}
+                        {packetDetail && (
+                            <span className="font-mono text-muted-foreground">
+                                {packetDetail.rawLen} bytes
+                            </span>
+                        )}
+                    </div>
+                </div>
+                <div className="h-[260px] overflow-auto p-2 text-xs">
+                    {loadingDetail && !packetDetail ? (
+                        <div className="flex h-full items-center justify-center text-muted-foreground">
+                            <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                            正在解析报文...
+                        </div>
+                    ) : (
+                        packetDetail?.layers.map((layer, idx) => {
+                            const open = expandedLayers[idx] ?? true
+                            return (
+                                <div key={idx} className="mb-1.5 rounded border border-border/60">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleLayer(idx)}
+                                        className="flex w-full items-center gap-1.5 bg-muted/40 px-2 py-1 text-left font-medium hover:bg-muted/70"
+                                    >
+                                        {open ? (
+                                            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                                        ) : (
+                                            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                                        )}
+                                        <span>{layer.name}</span>
+                                        <span className="ml-1 truncate font-normal text-muted-foreground">
+                                            {layer.summary}
+                                        </span>
+                                    </button>
+                                    {open && (
+                                        <div className="divide-y divide-border/40 px-2.5 py-1">
+                                            {layer.fields.map((f, fIdx) => (
+                                                <div key={fIdx} className="flex gap-2 py-0.5">
+                                                    <span className="w-36 shrink-0 text-muted-foreground">
+                                                        {f.key}
+                                                    </span>
+                                                    <span className="font-mono break-all text-foreground">
+                                                        {f.value}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )
+                        })
+                    )}
+                </div>
+            </div>
+
+            <div className="rounded-md border bg-card flex flex-col overflow-hidden">
+                <div className="flex items-center justify-between border-b bg-muted/30 px-3 py-2 text-xs font-medium">
+                    <span>十六进制 / ASCII 原始报文</span>
+                    {packetDetail && (
+                        <span className="font-mono text-muted-foreground">
+                            {packetDetail.summary.protocol}
+                        </span>
+                    )}
+                </div>
+                {packetDetail ? (
+                    <VirtualHexDump lines={packetDetail.hexDump} />
+                ) : (
+                    <div className="h-[260px] flex items-center justify-center text-xs text-muted-foreground">
+                        <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                        正在加载原始字节...
+                    </div>
+                )}
+            </div>
+        </div>
+    )
+})
+
 export default function CapturePage() {
     const { t } = useTranslation()
     const { data: servers } = useSWR<ModelServer[]>("/api/v1/server", swrFetcher, {
@@ -180,56 +398,115 @@ export default function CapturePage() {
     // Session & packet state
     const [sessionId, setSessionId] = useState<string>("")
     const [starting, setStarting] = useState(false)
-    const [packets, setPackets] = useState<PacketSummary[]>([])
+    const [stopping, setStopping] = useState(false)
+    const [packets, setPackets] = useState<IndexedPacket[]>([])
     const [stats, setStats] = useState<CaptureStats>(EMPTY_STATS)
     const [selectedNo, setSelectedNo] = useState<number | null>(null)
     const [packetDetail, setPacketDetail] = useState<PacketDetail | null>(null)
     const [loadingDetail, setLoadingDetail] = useState(false)
+    const [autoScroll, setAutoScroll] = useState(false)
 
-    // Display filters
+    // Display filters (deferred so typing never stutters under live capture)
     const [displaySearch, setDisplaySearch] = useState("")
     const [displaySipType, setDisplaySipType] = useState("")
-    const [expandedLayers, setExpandedLayers] = useState<Record<number, boolean>>({
-        0: true,
-        1: false,
-        2: true,
-        3: true,
-        4: true,
-    })
+    const deferredSearch = useDeferredValue(displaySearch)
+    const deferredSipType = useDeferredValue(displaySipType)
 
+    // Virtual table scroll state
+    const [tableScrollTop, setTableScrollTop] = useState(0)
+    const tableScrollRef = useRef<HTMLDivElement | null>(null)
+    const scrollRafRef = useRef<number | null>(null)
+
+    // Refs for zero-jank WS buffering & anti-duplicate-click locks
     const wsRef = useRef<WebSocket | null>(null)
+    const flushTimerRef = useRef<number | null>(null)
+    const pendingPacketsRef = useRef<IndexedPacket[]>([])
+    const pendingStatsRef = useRef<CaptureStats | null>(null)
+    const stoppingRef = useRef(false)
+    const startingRef = useRef(false)
+    const sessionIdRef = useRef("")
+    sessionIdRef.current = sessionId
 
-    const closeWS = useCallback(() => {
-        if (wsRef.current) {
-            try {
-                wsRef.current.close()
-            } catch {
-                // ignore
-            }
-            wsRef.current = null
+    const stopFlushTimer = useCallback(() => {
+        if (flushTimerRef.current !== null) {
+            window.clearInterval(flushTimerRef.current)
+            flushTimerRef.current = null
         }
     }, [])
 
+    const flushPendingToUI = useCallback(() => {
+        const queuedPackets = pendingPacketsRef.current
+        const queuedStats = pendingStatsRef.current
+        if (queuedPackets.length === 0 && !queuedStats) {
+            return
+        }
+        pendingPacketsRef.current = []
+        pendingStatsRef.current = null
+
+        if (queuedPackets.length > 0) {
+            setPackets((prev) => {
+                if (queuedPackets.length >= MAX_UI_PACKETS) {
+                    return queuedPackets.slice(queuedPackets.length - MAX_UI_PACKETS)
+                }
+                const combinedLen = prev.length + queuedPackets.length
+                if (combinedLen <= MAX_UI_PACKETS) {
+                    return prev.concat(queuedPackets)
+                }
+                const keepFromPrev = MAX_UI_PACKETS - queuedPackets.length
+                return prev.slice(prev.length - keepFromPrev).concat(queuedPackets)
+            })
+        }
+        if (queuedStats) {
+            setStats(queuedStats)
+        }
+    }, [])
+
+    const closeWS = useCallback(() => {
+        stopFlushTimer()
+        pendingPacketsRef.current = []
+        pendingStatsRef.current = null
+        if (wsRef.current) {
+            const ws = wsRef.current
+            wsRef.current = null
+            ws.onmessage = null
+            ws.onerror = null
+            ws.onclose = null
+            try {
+                ws.close()
+            } catch {
+                // ignore
+            }
+        }
+    }, [stopFlushTimer])
+
     useEffect(() => {
-        return () => closeWS()
+        return () => {
+            closeWS()
+            if (scrollRafRef.current !== null) {
+                window.cancelAnimationFrame(scrollRafRef.current)
+            }
+        }
     }, [closeWS])
 
-    const runDetectEnv = useCallback(async (serverId: number) => {
-        if (!serverId) return
-        setDetectingEnv(true)
-        try {
-            const info = await detectCaptureEnv(serverId)
-            setEnv(info)
-            setIface("any")
-        } catch (err) {
-            setEnv(null)
-            toast.error(t("Error"), {
-                description: err instanceof Error ? err.message : String(err),
-            })
-        } finally {
-            setDetectingEnv(false)
-        }
-    }, [t])
+    const runDetectEnv = useCallback(
+        async (serverId: number) => {
+            if (!serverId) return
+            setDetectingEnv(true)
+            try {
+                const info = await detectCaptureEnv(serverId)
+                setEnv(info)
+                setIface("any")
+            } catch (err) {
+                setEnv(null)
+                toast.error(t("Error"), {
+                    description: err instanceof Error ? err.message : String(err),
+                })
+            } finally {
+                setDetectingEnv(false)
+            }
+        },
+        [t],
+    )
 
     // Auto-select first online server if none specified
     useEffect(() => {
@@ -279,20 +556,40 @@ export default function CapturePage() {
             const ws = new WebSocket(wsUrl)
             wsRef.current = ws
 
+            flushTimerRef.current = window.setInterval(flushPendingToUI, UI_FLUSH_INTERVAL_MS)
+
             ws.onmessage = (ev) => {
                 try {
                     const msg = JSON.parse(String(ev.data)) as CaptureWSMessage
-                    if (msg.type === "packets" && Array.isArray(msg.data)) {
-                        const batch = msg.data as PacketSummary[]
-                        setPackets((prev) => {
-                            const next = prev.concat(batch)
-                            return next.length > 20000 ? next.slice(next.length - 20000) : next
-                        })
+                    if (msg.type === "packets") {
+                        // Once user initiates stop, discard queued live packet bursts so UI stops instantaneously
+                        if (stoppingRef.current) return
+                        if (Array.isArray(msg.data) && msg.data.length > 0) {
+                            const rawBatch = msg.data as PacketSummary[]
+                            const sliceStart = Math.max(0, rawBatch.length - MAX_UI_PACKETS)
+                            for (let i = sliceStart; i < rawBatch.length; i++) {
+                                pendingPacketsRef.current.push(indexPacket(rawBatch[i]))
+                            }
+                            if (pendingPacketsRef.current.length > MAX_UI_PACKETS) {
+                                pendingPacketsRef.current = pendingPacketsRef.current.slice(
+                                    pendingPacketsRef.current.length - MAX_UI_PACKETS,
+                                )
+                            }
+                        }
+                        if (msg.stats) {
+                            pendingStatsRef.current = msg.stats
+                        }
                     } else if (msg.type === "stats" && msg.data) {
-                        setStats(msg.data as CaptureStats)
+                        const incomingStats = msg.data as CaptureStats
+                        if (stoppingRef.current && incomingStats.running) return
+                        pendingStatsRef.current = incomingStats
                     } else if (msg.type === "stopped") {
+                        flushPendingToUI()
+                        stopFlushTimer()
+                        stoppingRef.current = false
+                        setStopping(false)
                         if (msg.data) {
-                            setStats(msg.data as CaptureStats)
+                            setStats({ ...(msg.data as CaptureStats), running: false })
                         } else {
                             setStats((prev) => ({ ...prev, running: false }))
                         }
@@ -306,16 +603,25 @@ export default function CapturePage() {
             }
 
             ws.onerror = () => {
-                toast.error("抓包 WebSocket 连接异常")
+                if (!stoppingRef.current) {
+                    toast.error("抓包 WebSocket 连接异常")
+                }
             }
         },
-        [closeWS],
+        [closeWS, flushPendingToUI, stopFlushTimer],
     )
 
     const handleStart = async () => {
-        if (!selectedServerId) return
+        if (!selectedServerId || startingRef.current || stoppingRef.current) return
+        startingRef.current = true
+        stoppingRef.current = false
         setStarting(true)
+        setStopping(false)
         setPackets([])
+        setTableScrollTop(0)
+        if (tableScrollRef.current) {
+            tableScrollRef.current.scrollTop = 0
+        }
         setSelectedNo(null)
         setPacketDetail(null)
         setStats({ ...EMPTY_STATS, running: true })
@@ -334,7 +640,12 @@ export default function CapturePage() {
                 promiscuous: true,
             })
             setSessionId(resp.sessionId)
-            setStats((prev) => ({ ...prev, sessionId: resp.sessionId, command: resp.command, running: true }))
+            setStats((prev) => ({
+                ...prev,
+                sessionId: resp.sessionId,
+                command: resp.command,
+                running: true,
+            }))
             connectCaptureWS(resp.sessionId)
             toast.success("已开始实时抓包", { description: resp.command })
         } catch (err) {
@@ -343,24 +654,39 @@ export default function CapturePage() {
                 description: err instanceof Error ? err.message : String(err),
             })
         } finally {
+            startingRef.current = false
             setStarting(false)
         }
     }
 
     const handleStop = async () => {
-        if (!sessionId) return
+        if (!sessionId || stoppingRef.current) return
+        stoppingRef.current = true
+        setStopping(true)
+        // Flush already-received packets once, then block further live WS floods immediately
+        flushPendingToUI()
+        stopFlushTimer()
         try {
             const st = await stopCaptureSession(sessionId)
+            closeWS()
             setStats({ ...st, running: false })
         } catch (err) {
             toast.error("停止抓包失败", {
                 description: err instanceof Error ? err.message : String(err),
             })
+        } finally {
+            stoppingRef.current = false
+            setStopping(false)
         }
     }
 
     const handleClear = async () => {
+        pendingPacketsRef.current = []
         setPackets([])
+        setTableScrollTop(0)
+        if (tableScrollRef.current) {
+            tableScrollRef.current.scrollTop = 0
+        }
         setSelectedNo(null)
         setPacketDetail(null)
         if (sessionId) {
@@ -373,16 +699,18 @@ export default function CapturePage() {
     }
 
     const handleExport = () => {
-        if (!sessionId || packets.length === 0) return
+        if (!sessionId || (packets.length === 0 && stats.totalPackets === 0)) return
         window.open(getCaptureExportUrl(sessionId), "_blank")
     }
 
-    const handleSelectPacket = async (no: number) => {
+    const handleSelectPacket = useCallback(async (no: number) => {
+        setAutoScroll(false)
         setSelectedNo(no)
-        if (!sessionId) return
+        const sid = sessionIdRef.current
+        if (!sid) return
         setLoadingDetail(true)
         try {
-            const detail = await getCapturePacketDetail(sessionId, no)
+            const detail = await getCapturePacketDetail(sid, no)
             setPacketDetail(detail)
         } catch (err) {
             toast.error("解析报文详情失败", {
@@ -391,33 +719,63 @@ export default function CapturePage() {
         } finally {
             setLoadingDetail(false)
         }
-    }
+    }, [])
 
     const filteredPackets = useMemo(() => {
-        const q = displaySearch.trim().toLowerCase()
-        const sipFilter = displaySipType.trim()
+        const q = deferredSearch.trim().toLowerCase()
+        const sipFilter = deferredSipType.trim()
         if (!q && !sipFilter) return packets
         return packets.filter((p) => {
             if (sipFilter && !matchSipMsgType(p, sipFilter)) return false
             if (!q) return true
-            return (
-                p.srcAddr.toLowerCase().includes(q) ||
-                p.dstAddr.toLowerCase().includes(q) ||
-                p.protocol.toLowerCase().includes(q) ||
-                p.info.toLowerCase().includes(q) ||
-                (p.sipMsgType || "").toLowerCase().includes(q) ||
-                (p.gbCmdType || "").toLowerCase().includes(q) ||
-                (p.gbChannelIds || []).some((id) => id.toLowerCase().includes(q)) ||
-                String(p.no) === q
-            )
+            return p._search.includes(q)
         })
-    }, [packets, displaySearch, displaySipType])
+    }, [packets, deferredSearch, deferredSipType])
 
-    const toggleLayer = (idx: number) => {
-        setExpandedLayers((prev) => ({ ...prev, [idx]: !(prev[idx] ?? true) }))
-    }
+    // Auto-scroll to latest packet when enabled
+    useEffect(() => {
+        if (!autoScroll || !tableScrollRef.current) return
+        const el = tableScrollRef.current
+        const targetTop = Math.max(0, filteredPackets.length * PACKET_ROW_HEIGHT - el.clientHeight)
+        el.scrollTop = targetTop
+        setTableScrollTop(targetTop)
+    }, [autoScroll, filteredPackets.length])
 
-    const controlsDisabled = !env || stats.running || detectingEnv
+    const handleTableScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+        const top = e.currentTarget.scrollTop
+        if (scrollRafRef.current !== null) {
+            window.cancelAnimationFrame(scrollRafRef.current)
+        }
+        scrollRafRef.current = window.requestAnimationFrame(() => {
+            setTableScrollTop(top)
+            scrollRafRef.current = null
+        })
+    }, [])
+
+    const topProtocols = useMemo(
+        () =>
+            Object.entries(stats.protocols || {})
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 5),
+        [stats.protocols],
+    )
+
+    // Virtual window math for packet rows
+    const totalRows = filteredPackets.length
+    const startIdx = Math.max(0, Math.floor(tableScrollTop / PACKET_ROW_HEIGHT) - PACKET_OVERSCAN)
+    const endIdx = Math.min(
+        totalRows,
+        Math.ceil((tableScrollTop + PACKET_VIEWPORT_HEIGHT) / PACKET_ROW_HEIGHT) + PACKET_OVERSCAN,
+    )
+    const topSpacerHeight = startIdx * PACKET_ROW_HEIGHT
+    const bottomSpacerHeight = Math.max(0, (totalRows - endIdx) * PACKET_ROW_HEIGHT)
+    const visiblePackets = useMemo(
+        () => filteredPackets.slice(startIdx, endIdx),
+        [filteredPackets, startIdx, endIdx],
+    )
+
+    const isBusySession = stats.running || starting || stopping
+    const controlsDisabled = !env || isBusySession || detectingEnv
 
     return (
         <div className="flex flex-col gap-3 w-full">
@@ -433,16 +791,19 @@ export default function CapturePage() {
                     <select
                         className="h-9 rounded-md border bg-background px-3 text-sm min-w-[220px]"
                         value={selectedServerId}
-                        disabled={stats.running}
+                        disabled={isBusySession}
                         onChange={(e) => {
                             const nextId = Number(e.target.value)
+                            closeWS()
+                            stoppingRef.current = false
+                            setStopping(false)
                             setSelectedServerId(nextId)
                             setPackets([])
+                            setTableScrollTop(0)
                             setSelectedNo(null)
                             setPacketDetail(null)
                             setSessionId("")
                             setStats(EMPTY_STATS)
-                            closeWS()
                         }}
                     >
                         <option value={0}>请选择 Linux 服务器...</option>
@@ -457,7 +818,7 @@ export default function CapturePage() {
                     <Button
                         variant="outline"
                         size="sm"
-                        disabled={!selectedServerId || detectingEnv || stats.running}
+                        disabled={!selectedServerId || detectingEnv || isBusySession}
                         onClick={() => void runDetectEnv(selectedServerId)}
                     >
                         <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${detectingEnv ? "animate-spin" : ""}`} />
@@ -525,203 +886,214 @@ export default function CapturePage() {
 
             {/* Capture Toolbar */}
             <Card padding={3}>
-            <div className="flex flex-col gap-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">监听网卡</span>
-                        <select
-                            className="h-8 rounded-md border bg-background px-2 text-xs min-w-[165px]"
-                            value={iface}
-                            disabled={controlsDisabled}
-                            onChange={(e) => setIface(e.target.value)}
-                        >
-                            {(env?.interfaces && env.interfaces.length > 0
-                                ? env.interfaces
-                                : [{ name: "any", ip: "全部网卡", state: "UP" }]
-                            ).map((ni) => (
-                                <option key={ni.name} value={ni.name}>
-                                    {ni.name} {ni.ip && ni.ip !== "-" ? `(${ni.ip})` : ""}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+                <div className="flex flex-col gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-xs text-muted-foreground whitespace-nowrap">监听网卡</span>
+                            <select
+                                className="h-8 rounded-md border bg-background px-2 text-xs min-w-[165px]"
+                                value={iface}
+                                disabled={controlsDisabled}
+                                onChange={(e) => setIface(e.target.value)}
+                            >
+                                {(env?.interfaces && env.interfaces.length > 0
+                                    ? env.interfaces
+                                    : [{ name: "any", ip: "全部网卡", state: "UP" }]
+                                ).map((ni) => (
+                                    <option key={ni.name} value={ni.name}>
+                                        {ni.name} {ni.ip && ni.ip !== "-" ? `(${ni.ip})` : ""}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
 
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">源 IP</span>
-                        <Input
-                            className="h-8 w-36 font-mono text-xs"
-                            placeholder="如 192.168.1.10"
-                            value={srcIp}
-                            disabled={controlsDisabled}
-                            onChange={(e) => setSrcIp(e.target.value)}
-                        />
-                    </div>
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-xs text-muted-foreground whitespace-nowrap">源 IP</span>
+                            <Input
+                                className="h-8 w-36 font-mono text-xs"
+                                placeholder="如 192.168.1.10"
+                                value={srcIp}
+                                disabled={controlsDisabled}
+                                onChange={(e) => setSrcIp(e.target.value)}
+                            />
+                        </div>
 
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">目的 IP</span>
-                        <Input
-                            className="h-8 w-36 font-mono text-xs"
-                            placeholder="如 10.0.0.5"
-                            value={dstIp}
-                            disabled={controlsDisabled}
-                            onChange={(e) => setDstIp(e.target.value)}
-                        />
-                    </div>
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-xs text-muted-foreground whitespace-nowrap">目的 IP</span>
+                            <Input
+                                className="h-8 w-36 font-mono text-xs"
+                                placeholder="如 10.0.0.5"
+                                value={dstIp}
+                                disabled={controlsDisabled}
+                                onChange={(e) => setDstIp(e.target.value)}
+                            />
+                        </div>
 
-                    <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
-                        <Filter className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        <Input
-                            className="h-8 font-mono text-xs"
-                            placeholder="BPF 过滤器，例如: port 5060 or tcp port 80"
-                            value={filter}
-                            disabled={controlsDisabled}
-                            onChange={(e) => setFilter(e.target.value)}
-                        />
-                    </div>
+                        <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
+                            <Filter className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                            <Input
+                                className="h-8 font-mono text-xs"
+                                placeholder="BPF 过滤器，例如: port 5060 or tcp port 80"
+                                value={filter}
+                                disabled={controlsDisabled}
+                                onChange={(e) => setFilter(e.target.value)}
+                            />
+                        </div>
 
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">上限</span>
-                        <Input
-                            type="number"
-                            min={0}
-                            max={20000}
-                            className="h-8 w-20 text-xs"
-                            placeholder="不限"
-                            value={maxPackets === 0 ? "" : maxPackets}
-                            disabled={controlsDisabled}
-                            onChange={(e) => setMaxPackets(parseInt(e.target.value, 10) || 0)}
-                        />
-                    </div>
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-xs text-muted-foreground whitespace-nowrap">上限</span>
+                            <Input
+                                type="number"
+                                min={0}
+                                max={20000}
+                                className="h-8 w-20 text-xs"
+                                placeholder="不限"
+                                value={maxPackets === 0 ? "" : maxPackets}
+                                disabled={controlsDisabled}
+                                onChange={(e) => setMaxPackets(parseInt(e.target.value, 10) || 0)}
+                            />
+                        </div>
 
-                    {!stats.running ? (
+                        {!stats.running && !stopping ? (
+                            <Button
+                                size="sm"
+                                disabled={!env || !env.hasTcpdump || starting}
+                                onClick={() => void handleStart()}
+                            >
+                                {starting ? (
+                                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                ) : (
+                                    <Play className="h-3.5 w-3.5 mr-1.5" />
+                                )}
+                                {starting ? "正在启动..." : "开始抓包"}
+                            </Button>
+                        ) : (
+                            <Button
+                                size="sm"
+                                variant="destructive"
+                                disabled={stopping}
+                                onClick={() => void handleStop()}
+                            >
+                                {stopping ? (
+                                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                ) : (
+                                    <Square className="h-3.5 w-3.5 mr-1.5" />
+                                )}
+                                {stopping ? "正在停止..." : "停止抓包"}
+                            </Button>
+                        )}
+
                         <Button
                             size="sm"
-                            disabled={!env || !env.hasTcpdump || starting}
-                            onClick={() => void handleStart()}
+                            variant="outline"
+                            disabled={packets.length === 0 || stopping}
+                            onClick={() => void handleClear()}
                         >
-                            {starting ? (
-                                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                            ) : (
-                                <Play className="h-3.5 w-3.5 mr-1.5" />
-                            )}
-                            开始抓包
+                            <Trash2 className="h-3.5 w-3.5 mr-1" />
+                            清空
                         </Button>
-                    ) : (
-                        <Button size="sm" variant="destructive" onClick={() => void handleStop()}>
-                            <Square className="h-3.5 w-3.5 mr-1.5" />
-                            停止抓包
+
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!sessionId || (packets.length === 0 && stats.totalPackets === 0) || stopping}
+                            onClick={handleExport}
+                        >
+                            <FileDown className="h-3.5 w-3.5 mr-1" />
+                            导出 PCAP
                         </Button>
-                    )}
-
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={packets.length === 0}
-                        onClick={() => void handleClear()}
-                    >
-                        <Trash2 className="h-3.5 w-3.5 mr-1" />
-                        清空
-                    </Button>
-
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!sessionId || packets.length === 0}
-                        onClick={handleExport}
-                    >
-                        <FileDown className="h-3.5 w-3.5 mr-1" />
-                        导出 PCAP
-                    </Button>
-                </div>
-
-                {/* Second Row: GB28181 / SIP + Quick Presets + Exclude SSH */}
-                <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">国标通道 ID</span>
-                        <Input
-                            className="h-8 w-52 font-mono text-xs"
-                            placeholder="20位通道/设备ID，逗号分隔"
-                            value={gbChannelId}
-                            disabled={controlsDisabled}
-                            onChange={(e) => setGbChannelId(e.target.value)}
-                        />
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">SIP 类型</span>
-                        <select
-                            className="h-8 rounded-md border bg-background px-2 text-xs w-44"
-                            value={sipMsgType}
-                            disabled={controlsDisabled}
-                            onChange={(e) => setSipMsgType(e.target.value)}
-                        >
-                            <option value="">全部类型 (不限)</option>
-                            {SIP_MSG_TYPE_GROUPS.map((g) => (
-                                <optgroup key={g.label} label={g.label}>
-                                    {g.options.map((opt) => (
-                                        <option key={opt.value} value={opt.value}>
-                                            {opt.label}
-                                        </option>
-                                    ))}
-                                </optgroup>
-                            ))}
-                        </select>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1">
-                        <span className="text-xs text-muted-foreground mr-0.5">快捷过滤:</span>
-                        {FILTER_PRESETS.map((p) => (
-                            <button
-                                key={p.label}
-                                type="button"
+                    {/* Second Row: GB28181 / SIP + Quick Presets + Exclude SSH */}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-xs text-muted-foreground whitespace-nowrap">国标通道 ID</span>
+                            <Input
+                                className="h-8 w-52 font-mono text-xs"
+                                placeholder="20位通道/设备ID，逗号分隔"
+                                value={gbChannelId}
                                 disabled={controlsDisabled}
-                                onClick={() => setFilter(p.value)}
-                                className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
-                                    filter.trim() === p.value
-                                        ? "border-primary bg-primary text-primary-foreground"
-                                        : "border-border bg-muted/40 text-muted-foreground hover:bg-muted"
-                                }`}
-                            >
-                                {p.label}
-                            </button>
-                        ))}
-                    </div>
+                                onChange={(e) => setGbChannelId(e.target.value)}
+                            />
+                        </div>
 
-                    <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
-                        <input
-                            type="checkbox"
-                            checked={excludeSsh}
-                            disabled={stats.running}
-                            onChange={(e) => setExcludeSsh(e.target.checked)}
-                        />
-                        排除 SSH (22) 流量
-                    </label>
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-xs text-muted-foreground whitespace-nowrap">SIP 类型</span>
+                            <select
+                                className="h-8 rounded-md border bg-background px-2 text-xs w-44"
+                                value={sipMsgType}
+                                disabled={controlsDisabled}
+                                onChange={(e) => setSipMsgType(e.target.value)}
+                            >
+                                <option value="">全部类型 (不限)</option>
+                                {SIP_MSG_TYPE_GROUPS.map((g) => (
+                                    <optgroup key={g.label} label={g.label}>
+                                        {g.options.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-xs text-muted-foreground mr-0.5">快捷过滤:</span>
+                            {FILTER_PRESETS.map((p) => (
+                                <button
+                                    key={p.label}
+                                    type="button"
+                                    disabled={controlsDisabled}
+                                    onClick={() => setFilter(p.value)}
+                                    className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
+                                        filter.trim() === p.value
+                                            ? "border-primary bg-primary text-primary-foreground"
+                                            : "border-border bg-muted/40 text-muted-foreground hover:bg-muted"
+                                    }`}
+                                >
+                                    {p.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+                            <input
+                                type="checkbox"
+                                checked={excludeSsh}
+                                disabled={isBusySession}
+                                onChange={(e) => setExcludeSsh(e.target.checked)}
+                            />
+                            排除 SSH (22) 流量
+                        </label>
+                    </div>
                 </div>
-            </div>
             </Card>
 
             {/* Packet Table Panel */}
             <Card padding={0}>
-            <div className="flex flex-col overflow-hidden">
-                {/* Metrics + Search Strip */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-3">
-                        <span>
-                            已捕获 <strong className="font-mono text-foreground">{stats.totalPackets}</strong> 包
-                        </span>
-                        <span>
-                            总流量 <strong className="font-mono text-foreground">{formatBytes(stats.totalBytes)}</strong>
-                        </span>
-                        <span>
-                            速率 <strong className="font-mono text-foreground">{stats.packetsPerSec.toFixed(1)}</strong> pkt/s
-                        </span>
-                        <span>
-                            耗时 <strong className="font-mono text-foreground">{stats.elapsedSec.toFixed(1)}s</strong>
-                        </span>
-                        {Object.entries(stats.protocols || {})
-                            .sort((a, b) => b[1] - a[1])
-                            .slice(0, 5)
-                            .map(([proto, count]) => (
+                <div className="flex flex-col overflow-hidden">
+                    {/* Metrics + Search Strip */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-3">
+                            <span>
+                                已捕获 <strong className="font-mono text-foreground">{stats.totalPackets}</strong> 包
+                                {stats.totalPackets > packets.length && packets.length >= MAX_UI_PACKETS && (
+                                    <span className="ml-1 text-muted-foreground">
+                                        (列表保留最新 {MAX_UI_PACKETS})
+                                    </span>
+                                )}
+                            </span>
+                            <span>
+                                总流量 <strong className="font-mono text-foreground">{formatBytes(stats.totalBytes)}</strong>
+                            </span>
+                            <span>
+                                速率 <strong className="font-mono text-foreground">{stats.packetsPerSec.toFixed(1)}</strong> pkt/s
+                            </span>
+                            <span>
+                                耗时 <strong className="font-mono text-foreground">{stats.elapsedSec.toFixed(1)}s</strong>
+                            </span>
+                            {topProtocols.map(([proto, count]) => (
                                 <span
                                     key={proto}
                                     className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${protocolBadgeClass(proto)}`}
@@ -729,188 +1101,126 @@ export default function CapturePage() {
                                     {proto} {count}
                                 </span>
                             ))}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                        <select
-                            className="h-7 rounded-md border bg-background px-2 text-xs w-40"
-                            value={displaySipType}
-                            onChange={(e) => setDisplaySipType(e.target.value)}
-                        >
-                            <option value="">列表: 全部 SIP 类型</option>
-                            {SIP_MSG_TYPE_GROUPS.map((g) => (
-                                <optgroup key={g.label} label={g.label}>
-                                    {g.options.map((opt) => (
-                                        <option key={opt.value} value={opt.value}>
-                                            {opt.label}
-                                        </option>
-                                    ))}
-                                </optgroup>
-                            ))}
-                        </select>
-
-                        <div className="relative w-56">
-                            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
-                            <Input
-                                className="h-7 pl-7 text-xs"
-                                placeholder="筛选 IP / 通道ID / 协议 / 摘要..."
-                                value={displaySearch}
-                                onChange={(e) => setDisplaySearch(e.target.value)}
-                            />
                         </div>
-                    </div>
-                </div>
 
-                {/* Packet Rows */}
-                <div className="h-[360px] overflow-auto">
-                    {filteredPackets.length === 0 ? (
-                        <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
-                            <Radar className={`h-8 w-8 opacity-40 ${stats.running ? "animate-pulse text-primary opacity-80" : ""}`} />
-                            <p className="font-medium text-foreground">
-                                {stats.running
-                                    ? "正在监听远程网络流量..."
-                                    : env
-                                      ? "已就绪，等待开始抓包"
-                                      : "请先选择一台在线 Linux 服务器"}
-                            </p>
-                            <p className="text-xs max-w-md">
-                                {stats.running
-                                    ? stats.command || "tcpdump 正在运行，捕获到匹配报文后将实时显示。"
-                                    : "选择监听网卡与过滤条件，点击「开始抓包」即可通过 Agent 实时流式解析报文并支持导出标准 Wireshark .pcap 文件。"}
-                            </p>
-                        </div>
-                    ) : (
-                        <table className="w-full text-xs border-collapse">
-                            <thead className="sticky top-0 bg-muted/80 backdrop-blur border-b text-left text-muted-foreground">
-                                <tr>
-                                    <th className="py-1.5 px-2.5 w-14 font-medium">序号</th>
-                                    <th className="py-1.5 px-2.5 w-28 font-medium">时间</th>
-                                    <th className="py-1.5 px-2.5 w-44 font-medium">源地址</th>
-                                    <th className="py-1.5 px-2.5 w-44 font-medium">目的地址</th>
-                                    <th className="py-1.5 px-2.5 w-20 font-medium">协议</th>
-                                    <th className="py-1.5 px-2.5 w-16 font-medium">长度</th>
-                                    <th className="py-1.5 px-2.5 font-medium">摘要信息</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filteredPackets.map((p) => (
-                                    <tr
-                                        key={p.no}
-                                        onClick={() => void handleSelectPacket(p.no)}
-                                        className={`cursor-pointer border-b border-border/50 hover:bg-muted/60 ${
-                                            selectedNo === p.no ? "bg-primary/10" : ""
-                                        }`}
-                                    >
-                                        <td className="py-1 px-2.5 font-mono text-muted-foreground">{p.no}</td>
-                                        <td className="py-1 px-2.5 font-mono whitespace-nowrap">{p.timestamp}</td>
-                                        <td className="py-1 px-2.5 font-mono truncate max-w-[180px]" title={p.srcAddr}>
-                                            {p.srcAddr}
-                                        </td>
-                                        <td className="py-1 px-2.5 font-mono truncate max-w-[180px]" title={p.dstAddr}>
-                                            {p.dstAddr}
-                                        </td>
-                                        <td className="py-1 px-2.5">
-                                            <span
-                                                className={`inline-flex items-center rounded border px-1.5 py-0 text-[11px] font-medium ${protocolBadgeClass(p.protocol)}`}
-                                            >
-                                                {p.protocol}
-                                            </span>
-                                        </td>
-                                        <td className="py-1 px-2.5 font-mono">{p.length}</td>
-                                        <td className="py-1 px-2.5 truncate max-w-[420px]" title={p.info}>
-                                            {p.info}
-                                        </td>
-                                    </tr>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none mr-1">
+                                <input
+                                    type="checkbox"
+                                    checked={autoScroll}
+                                    onChange={(e) => setAutoScroll(e.target.checked)}
+                                />
+                                跟踪最新
+                            </label>
+
+                            <select
+                                className="h-7 rounded-md border bg-background px-2 text-xs w-40"
+                                value={displaySipType}
+                                onChange={(e) => setDisplaySipType(e.target.value)}
+                            >
+                                <option value="">列表: 全部 SIP 类型</option>
+                                {SIP_MSG_TYPE_GROUPS.map((g) => (
+                                    <optgroup key={g.label} label={g.label}>
+                                        {g.options.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        ))}
+                                    </optgroup>
                                 ))}
-                            </tbody>
-                        </table>
-                    )}
+                            </select>
+
+                            <div className="relative w-56">
+                                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                <Input
+                                    className="h-7 pl-7 text-xs"
+                                    placeholder="筛选 IP / 通道ID / 协议 / 摘要..."
+                                    value={displaySearch}
+                                    onChange={(e) => setDisplaySearch(e.target.value)}
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Virtualized Packet Rows */}
+                    <div
+                        ref={tableScrollRef}
+                        onScroll={handleTableScroll}
+                        style={{ height: PACKET_VIEWPORT_HEIGHT }}
+                        className="overflow-auto"
+                    >
+                        {filteredPackets.length === 0 ? (
+                            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
+                                <Radar
+                                    className={`h-8 w-8 opacity-40 ${
+                                        stats.running ? "animate-pulse text-primary opacity-80" : ""
+                                    }`}
+                                />
+                                <p className="font-medium text-foreground">
+                                    {stopping
+                                        ? "正在停止远程抓包会话..."
+                                        : stats.running
+                                          ? "正在监听远程网络流量..."
+                                          : env
+                                            ? "已就绪，等待开始抓包"
+                                            : "请先选择一台在线 Linux 服务器"}
+                                </p>
+                                <p className="text-xs max-w-md">
+                                    {stats.running
+                                        ? stats.command || "tcpdump 正在运行，捕获到匹配报文后将实时显示。"
+                                        : "选择监听网卡与过滤条件，点击「开始抓包」即可通过 Agent 实时流式解析报文并支持导出标准 Wireshark .pcap 文件。"}
+                                </p>
+                            </div>
+                        ) : (
+                            <table className="w-full table-fixed text-xs border-collapse">
+                                <colgroup>
+                                    <col className="w-16" />
+                                    <col className="w-28" />
+                                    <col className="w-44" />
+                                    <col className="w-44" />
+                                    <col className="w-20" />
+                                    <col className="w-16" />
+                                    <col />
+                                </colgroup>
+                                <thead className="sticky top-0 z-10 bg-muted/90 backdrop-blur border-b text-left text-muted-foreground">
+                                    <tr>
+                                        <th className="py-1.5 px-2.5 font-medium">序号</th>
+                                        <th className="py-1.5 px-2.5 font-medium">时间</th>
+                                        <th className="py-1.5 px-2.5 font-medium">源地址</th>
+                                        <th className="py-1.5 px-2.5 font-medium">目的地址</th>
+                                        <th className="py-1.5 px-2.5 font-medium">协议</th>
+                                        <th className="py-1.5 px-2.5 font-medium">长度</th>
+                                        <th className="py-1.5 px-2.5 font-medium">摘要信息</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {topSpacerHeight > 0 && (
+                                        <tr aria-hidden="true" style={{ height: topSpacerHeight }}>
+                                            <td colSpan={7} className="p-0 border-0" />
+                                        </tr>
+                                    )}
+                                    {visiblePackets.map((p) => (
+                                        <PacketRow
+                                            key={p.no}
+                                            packet={p}
+                                            selected={selectedNo === p.no}
+                                            onSelect={handleSelectPacket}
+                                        />
+                                    ))}
+                                    {bottomSpacerHeight > 0 && (
+                                        <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}>
+                                            <td colSpan={7} className="p-0 border-0" />
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        )}
+                    </div>
                 </div>
-            </div>
             </Card>
 
-            {/* Bottom Packet Dissection & Hex Dump */}
-            {(packetDetail || loadingDetail) && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                    <div className="rounded-md border bg-card flex flex-col overflow-hidden">
-                        <div className="flex items-center justify-between border-b bg-muted/30 px-3 py-2 text-xs font-medium">
-                            <span>
-                                协议层级解析 {packetDetail ? `— 帧 #${packetDetail.summary.no}` : ""}
-                            </span>
-                            {packetDetail && (
-                                <span className="font-mono text-muted-foreground">
-                                    {packetDetail.rawLen} bytes
-                                </span>
-                            )}
-                        </div>
-                        <div className="h-[260px] overflow-auto p-2 text-xs">
-                            {loadingDetail && !packetDetail ? (
-                                <div className="flex h-full items-center justify-center text-muted-foreground">
-                                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                                    正在解析报文...
-                                </div>
-                            ) : (
-                                packetDetail?.layers.map((layer, idx) => {
-                                    const open = expandedLayers[idx] ?? true
-                                    return (
-                                        <div key={idx} className="mb-1.5 rounded border border-border/60">
-                                            <button
-                                                type="button"
-                                                onClick={() => toggleLayer(idx)}
-                                                className="flex w-full items-center gap-1.5 bg-muted/40 px-2 py-1 text-left font-medium hover:bg-muted/70"
-                                            >
-                                                {open ? (
-                                                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                                                ) : (
-                                                    <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-                                                )}
-                                                <span>{layer.name}</span>
-                                                <span className="ml-1 truncate font-normal text-muted-foreground">
-                                                    {layer.summary}
-                                                </span>
-                                            </button>
-                                            {open && (
-                                                <div className="divide-y divide-border/40 px-2.5 py-1">
-                                                    {layer.fields.map((f, fIdx) => (
-                                                        <div key={fIdx} className="flex gap-2 py-0.5">
-                                                            <span className="w-36 shrink-0 text-muted-foreground">
-                                                                {f.key}
-                                                            </span>
-                                                            <span className="font-mono break-all text-foreground">
-                                                                {f.value}
-                                                            </span>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    )
-                                })
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="rounded-md border bg-card flex flex-col overflow-hidden">
-                        <div className="flex items-center justify-between border-b bg-muted/30 px-3 py-2 text-xs font-medium">
-                            <span>十六进制 / ASCII 原始报文</span>
-                            {packetDetail && (
-                                <span className="font-mono text-muted-foreground">
-                                    {packetDetail.summary.protocol}
-                                </span>
-                            )}
-                        </div>
-                        <div className="h-[260px] overflow-auto p-2.5 font-mono text-[11px] leading-5">
-                            {packetDetail?.hexDump.map((line) => (
-                                <div key={line.offset} className="flex gap-3 whitespace-pre hover:bg-muted/50 px-1 rounded">
-                                    <span className="text-muted-foreground select-none">{line.offset}</span>
-                                    <span className="text-foreground">{line.hex}</span>
-                                    <span className="text-emerald-600 dark:text-emerald-400">{line.ascii}</span>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                </div>
-            )}
+            {/* Bottom Packet Dissection & Virtualized Hex Dump */}
+            <PacketDissectionPanel packetDetail={packetDetail} loadingDetail={loadingDetail} />
         </div>
     )
 }

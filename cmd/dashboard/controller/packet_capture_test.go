@@ -151,3 +151,61 @@ func TestCaptureSessionPumpDetailExportAndPermissions(t *testing.T) {
 	_, err = getCapturePacketDetail(fc)
 	require.Error(t, err)
 }
+
+func TestCaptureSessionStopQuicklyUnblocksStream(t *testing.T) {
+	pr, pw := io.Pipe()
+	agentIO := &fakeCaptureAgentIO{reader: pr, writer: pw}
+
+	mgr := &captureSessionManager{sessions: make(map[string]*captureSession)}
+	sess := &captureSession{
+		ID:          "cap-stop-fast",
+		ServerID:    8,
+		ServerName:  "edge-2",
+		UserID:      100,
+		Command:     "tcpdump -i any -U -n -s 0 -w -",
+		packets:     make([]*packetcapture.RawPacket, 0, 8),
+		startTime:   time.Now(),
+		subscribers: make(map[chan captureWSMessage]struct{}),
+		manager:     mgr,
+		stats: packetcapture.CaptureStats{
+			SessionID: "cap-stop-fast",
+			ServerID:  8,
+			Running:   true,
+			Protocols: map[string]int{},
+		},
+	}
+	mgr.add(sess)
+
+	origMgr := globalCaptureSessions
+	globalCaptureSessions = mgr
+	defer func() { globalCaptureSessions = origMgr }()
+
+	go sess.runPump(agentIO, "dummy-script\n")
+
+	// Start stream without closing writer (simulates ongoing idle/live tcpdump)
+	pcapBytes := buildTestPcapPayload()
+	encoded := base64.StdEncoding.EncodeToString(pcapBytes)
+	_, _ = pw.Write([]byte("__NZCAP_BEGIN__\r\n" + encoded + "\r\n"))
+
+	time.Sleep(50 * time.Millisecond)
+
+	start := time.Now()
+	gin.SetMode(gin.TestMode)
+	sc, _ := gin.CreateTestContext(httptest.NewRecorder())
+	sc.Request = httptest.NewRequest(http.MethodPost, "/api/v1/capture/session/cap-stop-fast/stop", nil)
+	sc.Params = gin.Params{{Key: "id", Value: "cap-stop-fast"}}
+	sc.Set(model.CtxKeyAuthorizedUser, &model.User{Common: model.Common{ID: 100}, Role: model.RoleMember})
+
+	resp, err := stopCaptureSession(sc)
+	require.NoError(t, err)
+	st, ok := resp.(packetcapture.CaptureStats)
+	require.True(t, ok)
+	require.False(t, st.Running, "stopCaptureSession must immediately mark Running=false")
+	require.Less(t, time.Since(start), 350*time.Millisecond)
+
+	select {
+	case <-sess.waitDone():
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("capture session did not finish promptly after stop")
+	}
+}
