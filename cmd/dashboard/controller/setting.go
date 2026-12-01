@@ -83,17 +83,21 @@ func updateConfig(c *gin.Context) (any, error) {
 	if err := c.ShouldBindJSON(&sf); err != nil {
 		return nil, err
 	}
-	var userTemplateValid bool
-	for _, v := range singleton.Conf.AvailableFrontendTemplates() {
-		if !userTemplateValid && v.Path == sf.UserTemplate && !v.IsAdmin {
-			userTemplateValid = true
+	var nextUserTemplate *string
+	if strings.TrimSpace(sf.UserTemplate) != "" {
+		var userTemplateValid bool
+		for _, v := range singleton.Conf.AvailableFrontendTemplates() {
+			if !userTemplateValid && v.Path == sf.UserTemplate && !v.IsAdmin {
+				userTemplateValid = true
+			}
+			if userTemplateValid {
+				break
+			}
 		}
-		if userTemplateValid {
-			break
+		if !userTemplateValid {
+			return nil, errors.New("invalid user template")
 		}
-	}
-	if !userTemplateValid {
-		return nil, errors.New("invalid user template")
+		nextUserTemplate = &sf.UserTemplate
 	}
 	// 全部输入校验必须先于任何对 singleton.Conf 的写入：任一字段非法都应
 	// 整体拒绝，避免"请求以错误收场、先处理的字段却已生效"的半提交状态
@@ -111,7 +115,7 @@ func updateConfig(c *gin.Context) (any, error) {
 	aiOpsWasEnabled := singleton.Conf.AIOpsEnabled()
 	aiOpsNext := resolveSettingEnableAIOps(sf.EnableAIOps, aiOpsWasEnabled)
 
-	if err := singleton.Conf.CommitFrontendSelection(&sf.UserTemplate, nil, func() error {
+	if err := singleton.Conf.CommitFrontendSelection(nextUserTemplate, nil, func() error {
 		return singleton.Conf.CommitNATDomainPolicy(sf, func() error {
 			singleton.Conf.Language = strings.ReplaceAll(sf.Language, "-", "_")
 
