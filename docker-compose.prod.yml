@@ -1,0 +1,12 @@
+services:
+  nezha-agent:
+    image: ghcr.io/kunker001/nezha-agent:latest
+    container_name: nezha-agent
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: Asia/Shanghai
+      NZ_ENABLE_AI_OPS: "true"
+      NZ_LISTEN_PORT: "8008"
+    volumes:
+      - "./data:/dashboard/data"

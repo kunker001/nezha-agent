@@ -19,13 +19,16 @@ admin-frontend/test-results
 admin-frontend/blob-report
 admin-frontend/playwright/.cache
 
-# Keep release binaries while excluding local and unrelated build outputs.
+# Keep prebuilt multi-arch release binaries while excluding local build outputs.
 dist/*
 !dist/dashboard-linux-amd64
 !dist/dashboard-linux-arm64
+!dist/dashboard-linux-arm
 !dist/dashboard-linux-s390x
 
 *.db
+*.db-shm
+*.db-wal
 *.log
 *.out
 *.exe

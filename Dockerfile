@@ -12,12 +12,13 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 COPY admin-frontend/ ./
 RUN npm run build
 
-# Use BINARY_STAGE=source for local source builds. The prebuilt default keeps
-# the release workflow compatible with GoReleaser's architecture artifacts.
+# Use BINARY_STAGE=source for local source builds.
+# The prebuilt default lets CI compile binaries natively on the runner and assemble multi-arch images fast.
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS source
 
 ARG TARGETOS=linux
 ARG TARGETARCH
+ARG TARGETVARIANT
 ARG VERSION=dev
 
 RUN apk add --no-cache bash curl git unzip
@@ -38,7 +39,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       --output cmd/dashboard/docs
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
+    GOARM_VAL="${TARGETVARIANT#v}" && \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" GOARM="${GOARM_VAL}" \
     go build \
       -tags go_json \
       -trimpath \
@@ -55,21 +57,21 @@ COPY dist/dashboard-${TARGETOS}-${TARGETARCH} /out/app
 
 FROM ${BINARY_STAGE} AS binary
 
-FROM alpine AS depend
-RUN apk add --no-cache ca-certificates tzdata
-
-FROM busybox:stable-musl AS runtime
+FROM alpine:3.21 AS runtime
 
 ARG TZ=Asia/Shanghai
 ENV TZ=${TZ}
+ENV NZ_ENABLE_AI_OPS=true
 
-COPY --from=depend /etc/ssl/certs /etc/ssl/certs
-COPY --from=depend /usr/share/zoneinfo /usr/share/zoneinfo
+RUN apk add --no-cache ca-certificates tzdata
+
 COPY --chmod=755 script/entrypoint.sh /entrypoint.sh
+COPY data/static /opt/nezha-static
+COPY pkg/packetcapture/bins/*.gz /opt/nezha-static/tcpdump/
 
 WORKDIR /dashboard
 COPY --from=binary --chmod=755 /out/app ./app
-COPY data/static ./data/static
+RUN mkdir -p /dashboard/data/static && cp -a /opt/nezha-static/. /dashboard/data/static/
 
 VOLUME ["/dashboard/data"]
 EXPOSE 8008
