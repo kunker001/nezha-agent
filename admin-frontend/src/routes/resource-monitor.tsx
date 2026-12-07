@@ -226,7 +226,8 @@ export default function ResourceMonitorPage() {
 
     const activeProcesses: ProcessUsage[] = useMemo(() => {
         if (!snapshot) return []
-        const list = procTab === "cpu" ? snapshot.topCpuProcesses : snapshot.topMemProcesses
+        const list =
+            (procTab === "cpu" ? snapshot.topCpuProcesses : snapshot.topMemProcesses) ?? []
         const q = procSearch.trim().toLowerCase()
         if (!q) return list
         return list.filter((p) =>
@@ -459,7 +460,7 @@ export default function ResourceMonitorPage() {
                             </div>
 
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-[180px] overflow-y-auto pr-1">
-                                {snapshot.cpu.perCore.map((core) => (
+                                {(snapshot.cpu.perCore ?? []).map((core) => (
                                     <div key={core.core} className="rounded border px-2 py-1.5 text-xs">
                                         <div className="flex items-center justify-between font-mono mb-1">
                                             <span className="text-muted-foreground">{core.core}</span>

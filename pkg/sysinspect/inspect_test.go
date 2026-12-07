@@ -1,6 +1,7 @@
 package sysinspect
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -89,6 +90,20 @@ file	1700000005|600	/tmp/big.bin
 	// Missing directory error
 	_, err = ParseDiskDirOutput("===ERR===\nNOT_DIR\n", 1, "/nope", 5)
 	require.Error(t, err)
+
+	// Empty directory must produce non-nil Entries slice (JSON "entries": [], never null)
+	emptyRes, err := ParseDiskDirOutput("===DU===\nUNIT=B\n4096\t/empty\n===META===\n", 1, "/empty", 3)
+	require.NoError(t, err)
+	require.NotNil(t, emptyRes.Entries)
+	require.Empty(t, emptyRes.Entries)
+	rawJSON, jErr := json.Marshal(emptyRes)
+	require.NoError(t, jErr)
+	require.Contains(t, string(rawJSON), `"entries":[]`)
+
+	// Script capability probe must target /dev/null rather than scanning $TARGET
+	script := BuildDiskDirScript("/", true)
+	require.Contains(t, script, "du -B1 --max-depth=0 /dev/null")
+	require.NotContains(t, script, `du -s -B1 "$TARGET"`)
 }
 
 func TestParseLargeFilesOutput(t *testing.T) {

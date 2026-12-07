@@ -308,7 +308,7 @@ func BuildDiskDirScript(cleanPath string, oneFS bool) string {
 	} else {
 		xFlag = " --exclude=/proc --exclude=/sys --exclude=/dev --exclude=/run"
 	}
-	b.WriteString("if du -s -B1 \"$TARGET\" >/dev/null 2>&1; then\n")
+	b.WriteString("if du -B1 --max-depth=0 /dev/null >/dev/null 2>&1; then\n")
 	b.WriteString("  echo \"UNIT=B\"\n")
 	b.WriteString("  run_du du -a -B1 --max-depth=1" + xFlag + " \"$TARGET\" 2>/dev/null | sort -rn | head -n 202\n")
 	b.WriteString("else\n")
@@ -324,7 +324,8 @@ func BuildDiskDirScript(cleanPath string, oneFS bool) string {
 	b.WriteString("if [ \"$TARGET\" = \"/\" ]; then\n")
 	b.WriteString("  for p in /* /.*; do\n")
 	b.WriteString("    bn=${p##*/}\n")
-	b.WriteString("    [ \"$bn\" = \".\" ] || [ \"$bn\" = \"..\" ] || [ ! -e \"$p\" ] && [ ! -L \"$p\" ] && continue\n")
+	b.WriteString("    if [ \"$bn\" = \".\" ] || [ \"$bn\" = \"..\" ]; then continue; fi\n")
+	b.WriteString("    if [ ! -e \"$p\" ] && [ ! -L \"$p\" ]; then continue; fi\n")
 	b.WriteString("    t=\"other\"; if [ -L \"$p\" ]; then t=\"link\"; elif [ -d \"$p\" ]; then t=\"dir\"; elif [ -f \"$p\" ]; then t=\"file\"; fi\n")
 	b.WriteString("    st=$(stat -c '%Y|%a' \"$p\" 2>/dev/null || echo '0|')\n")
 	b.WriteString("    printf '%s\\t%s\\t%s\\n' \"$t\" \"$st\" \"$p\"\n")
@@ -332,7 +333,8 @@ func BuildDiskDirScript(cleanPath string, oneFS bool) string {
 	b.WriteString("else\n")
 	b.WriteString("  for p in \"$TARGET\"/* \"$TARGET\"/.*; do\n")
 	b.WriteString("    bn=${p##*/}\n")
-	b.WriteString("    [ \"$bn\" = \".\" ] || [ \"$bn\" = \"..\" ] || [ ! -e \"$p\" ] && [ ! -L \"$p\" ] && continue\n")
+	b.WriteString("    if [ \"$bn\" = \".\" ] || [ \"$bn\" = \"..\" ]; then continue; fi\n")
+	b.WriteString("    if [ ! -e \"$p\" ] && [ ! -L \"$p\" ]; then continue; fi\n")
 	b.WriteString("    t=\"other\"; if [ -L \"$p\" ]; then t=\"link\"; elif [ -d \"$p\" ]; then t=\"dir\"; elif [ -f \"$p\" ]; then t=\"file\"; fi\n")
 	b.WriteString("    st=$(stat -c '%Y|%a' \"$p\" 2>/dev/null || echo '0|')\n")
 	b.WriteString("    printf '%s\\t%s\\t%s\\n' \"$t\" \"$st\" \"$p\"\n")
@@ -402,7 +404,7 @@ func ParseDiskDirOutput(out string, serverID uint64, cleanPath string, durationM
 		startIdx = 1
 	}
 
-	var entries []DiskDirEntry
+	entries := make([]DiskDirEntry, 0)
 	var sumChildren int64
 	for _, line := range duLines[startIdx:] {
 		idx := strings.IndexAny(line, " \t")

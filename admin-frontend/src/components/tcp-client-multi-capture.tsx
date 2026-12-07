@@ -546,7 +546,7 @@ export function TCPClientMultiCapture({
                         <span>
                             独立文件:{" "}
                             <strong className="font-mono text-foreground">
-                                {sessionStatus.clients.length}
+                                {sessionStatus.clients?.length ?? 0}
                             </strong>{" "}
                             个
                         </span>

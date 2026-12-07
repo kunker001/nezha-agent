@@ -694,7 +694,7 @@ export default function DiskAnalysisPage() {
                             <span>
                                 子项数:{" "}
                                 <strong className="font-mono text-foreground">
-                                    {dirData?.entries.length ?? 0}
+                                    {dirData?.entries?.length ?? 0}
                                 </strong>
                                 {dirData?.truncated && " (显示前 200 项)"}
                             </span>
@@ -969,10 +969,10 @@ export default function DiskAnalysisPage() {
                             )}
                         </div>
 
-                        {largeData && largeData.byExtension.length > 0 && (
+                        {largeData && (largeData.byExtension?.length ?? 0) > 0 && (
                             <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
                                 <span className="text-muted-foreground mr-1">按后缀分布:</span>
-                                {largeData.byExtension.slice(0, 10).map((ext) => (
+                                {(largeData.byExtension ?? []).slice(0, 10).map((ext) => (
                                     <button
                                         key={ext.extension}
                                         type="button"

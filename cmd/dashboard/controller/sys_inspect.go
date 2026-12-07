@@ -312,6 +312,9 @@ func getDiskScanCache(c *gin.Context) (*DiskScanCacheResponse, error) {
 		if r.ScanType == model.DiskScanTypeDir && resp.DirResult == nil {
 			var dirRes sysinspect.DiskDirAnalysis
 			if uErr := json.Unmarshal([]byte(r.PayloadJSON), &dirRes); uErr == nil {
+				if dirRes.Entries == nil {
+					dirRes.Entries = []sysinspect.DiskDirEntry{}
+				}
 				dirRes.FromCache = true
 				if dirRes.ScannedAt == 0 {
 					dirRes.ScannedAt = r.ScannedAt.UnixMilli()
@@ -321,6 +324,12 @@ func getDiskScanCache(c *gin.Context) (*DiskScanCacheResponse, error) {
 		} else if r.ScanType == model.DiskScanTypeLargeFiles && resp.LargeResult == nil {
 			var largeRes sysinspect.LargeFilesResult
 			if uErr := json.Unmarshal([]byte(r.PayloadJSON), &largeRes); uErr == nil {
+				if largeRes.Files == nil {
+					largeRes.Files = []sysinspect.LargeFileEntry{}
+				}
+				if largeRes.ByExtension == nil {
+					largeRes.ByExtension = []sysinspect.FileExtStat{}
+				}
 				largeRes.FromCache = true
 				if largeRes.ScannedAt == 0 {
 					largeRes.ScannedAt = r.ScannedAt.UnixMilli()
