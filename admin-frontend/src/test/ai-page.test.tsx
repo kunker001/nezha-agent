@@ -5,8 +5,14 @@ import { beforeEach, expect, test, vi } from "vitest"
 import AIPage from "../routes/ai"
 
 const chatWithAIModel = vi.fn()
+const streamChatWithAIModel = vi.fn()
 const listAIConversationMessages = vi.fn()
+const listAIToolApprovals = vi.fn()
 const decideAIToolApproval = vi.fn()
+const cancelAIConversationOperation = vi.fn()
+const updateAIConversation = vi.fn()
+const deleteAIConversation = vi.fn()
+const testAIModel = vi.fn()
 
 vi.mock("sonner", () => ({ toast: () => undefined }))
 
@@ -63,6 +69,12 @@ vi.mock("react-i18next", () => ({
                 AIApproveCommand: "Approve",
                 AIDenyCommand: "Deny",
                 CreateAIModel: "Create AI model",
+                AIStopGeneration: "Stop generation",
+                AIThinking: "Thinking...",
+                AIModelTest: "Test connection",
+                AIQuickCommands: "Quick Ops commands",
+                AIQuickStatus: "Health check",
+                AIQuickStatusDesc: "Inspect uptime, load, CPU, memory, and services",
             }
             if (key === "AIOpsSteps") return `${params?.count} steps`
             return labels[key] ?? key
@@ -102,10 +114,16 @@ vi.mock("@/api/server", () => ({
 vi.mock("@/api/ai", () => ({
     AI_PROVIDER_OPTIONS: [{ value: "deepseek", label: "DeepSeek" }],
     chatWithAIModel: (...args: unknown[]) => chatWithAIModel(...args),
+    streamChatWithAIModel: (...args: unknown[]) => streamChatWithAIModel(...args),
     decideAIToolApproval: (...args: unknown[]) => decideAIToolApproval(...args),
+    cancelAIConversationOperation: (...args: unknown[]) => cancelAIConversationOperation(...args),
     createAIModel: vi.fn(),
     deleteAIModel: vi.fn(),
+    deleteAIConversation: (...args: unknown[]) => deleteAIConversation(...args),
+    updateAIConversation: (...args: unknown[]) => updateAIConversation(...args),
+    testAIModel: (...args: unknown[]) => testAIModel(...args),
     listAIConversationMessages: (...args: unknown[]) => listAIConversationMessages(...args),
+    listAIToolApprovals: (...args: unknown[]) => listAIToolApprovals(...args),
     listAIConversations: () =>
         Promise.resolve([
             {
@@ -152,7 +170,8 @@ beforeEach(() => {
             created_at: "2026-01-01T00:00:00Z",
         },
     ])
-    chatWithAIModel.mockResolvedValue({
+    listAIToolApprovals.mockResolvedValue([])
+    const defaultChatResult = {
         conversation_id: 9,
         answer: "Command completed.",
         permission_mode: "confirm",
@@ -166,7 +185,9 @@ beforeEach(() => {
                 status: "completed",
             },
         ],
-    })
+    }
+    chatWithAIModel.mockResolvedValue(defaultChatResult)
+    streamChatWithAIModel.mockImplementation(async (req: unknown) => chatWithAIModel(req))
     decideAIToolApproval.mockResolvedValue({
         approval: {
             id: 31,
@@ -286,4 +307,38 @@ test("AI tool details collapse under the command and approval controls disappear
     expect(decideAIToolApproval).toHaveBeenCalledWith(31, { approved: true })
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Deny" })).toBeNull()
+})
+
+test("AI page restores pending approvals when loading a historical conversation", async () => {
+    listAIToolApprovals.mockResolvedValueOnce([
+        {
+            id: 42,
+            conversation_id: 8,
+            batch_id: "b1",
+            tool_call_id: "call-fs",
+            tool_name: "fs_write",
+            arguments: { server_id: 7, path: "/etc/nginx/test.conf", content: "ok" },
+            status: "pending",
+            expires_at: "2026-12-31T00:00:00Z",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+        },
+    ])
+    renderAIPage()
+
+    fireEvent.click(await screen.findByRole("button", { name: /History/ }))
+    fireEvent.click(await screen.findByText("disk check"))
+
+    await screen.findByText("fs_write: /etc/nginx/test.conf")
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy()
+})
+
+test("AI page opens slash quick ops menu when typing /", async () => {
+    renderAIPage()
+
+    const textarea = await screen.findByPlaceholderText("Message")
+    fireEvent.change(textarea, { target: { value: "/st" } })
+
+    const listbox = await screen.findByRole("listbox", { name: "Quick Ops commands" })
+    expect(listbox.textContent).toContain("/status")
 })

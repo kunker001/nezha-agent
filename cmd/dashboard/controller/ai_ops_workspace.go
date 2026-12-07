@@ -3,9 +3,11 @@ package controller
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"github.com/nezhahq/nezha/model"
 	"github.com/nezhahq/nezha/service/singleton"
@@ -95,6 +97,75 @@ func listAIConversationMessages(c *gin.Context) ([]aiMessageView, error) {
 		})
 	}
 	return out, nil
+}
+
+type aiConversationUpdateRequest struct {
+	Title string `json:"title" binding:"required"`
+}
+
+func updateAIConversation(c *gin.Context) (*aiConversationView, error) {
+	if APITokenFromContext(c) != nil {
+		return nil, errors.New("this endpoint is not accessible by api token")
+	}
+	if singleton.Conf != nil && !singleton.Conf.AIOpsEnabled() {
+		return nil, errors.New("AI ops is disabled")
+	}
+	conv, err := requireOwnedAIConversation(c)
+	if err != nil {
+		return nil, err
+	}
+	var req aiConversationUpdateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return nil, err
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		return nil, errors.New("title required")
+	}
+	if runes := []rune(title); len(runes) > 128 {
+		title = string(runes[:128])
+	}
+	now := time.Now()
+	if err := singleton.DB.Model(&model.AIConversation{}).
+		Where("id = ? AND user_id = ?", conv.ID, getUid(c)).
+		Updates(map[string]any{"title": title, "updated_at": now}).Error; err != nil {
+		return nil, newGormError("%v", err)
+	}
+	return &aiConversationView{
+		ID:        conv.ID,
+		ModelID:   conv.ModelID,
+		Title:     title,
+		CreatedAt: conv.CreatedAt,
+		UpdatedAt: now,
+	}, nil
+}
+
+func deleteAIConversation(c *gin.Context) (any, error) {
+	if APITokenFromContext(c) != nil {
+		return nil, errors.New("this endpoint is not accessible by api token")
+	}
+	if singleton.Conf != nil && !singleton.Conf.AIOpsEnabled() {
+		return nil, errors.New("AI ops is disabled")
+	}
+	conv, err := requireOwnedAIConversation(c)
+	if err != nil {
+		return nil, err
+	}
+	if conv.ActiveTurnID != "" && conv.ActiveTurnExpiresAt.After(time.Now()) {
+		return nil, errors.New("conversation has an active operation; cancel it before deleting")
+	}
+	if err := singleton.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("conversation_id = ?", conv.ID).Delete(&model.AIToolApproval{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("conversation_id = ?", conv.ID).Delete(&model.AIMessage{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ? AND user_id = ?", conv.ID, getUid(c)).Delete(&model.AIConversation{}).Error
+	}); err != nil {
+		return nil, newGormError("%v", err)
+	}
+	return nil, nil
 }
 
 func aiExec(c *gin.Context) (*model.ExecResult, error) {

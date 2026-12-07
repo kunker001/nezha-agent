@@ -84,8 +84,18 @@ func TestAIToolUnknownToolFailsClosed(t *testing.T) {
 	ctx, cleanup := setupAIToolTest(t)
 	defer cleanup()
 
-	_, err := runAITool(ctx, newAIServerAllowList(nil), "fs.write", json.RawMessage(`{}`))
+	_, err := runAITool(ctx, newAIServerAllowList(nil), "system.wipe", json.RawMessage(`{}`))
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "unknown ai tool")
+}
+
+func TestAIToolFsDeleteRejectsRootPathBeforeRPC(t *testing.T) {
+	ctx, cleanup := setupAIToolTest(t)
+	defer cleanup()
+
+	_, err := runAITool(ctx, newAIServerAllowList([]uint64{7}), "fs_delete", json.RawMessage(`{"server_id":7,"path":"/","recursive":true}`))
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "AI safety policy")
 }

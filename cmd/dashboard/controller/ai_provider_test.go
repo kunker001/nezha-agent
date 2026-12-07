@@ -76,3 +76,39 @@ func TestOpenAICompatibleClientRejectsOversizedResponse(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "provider response exceeds")
 }
+
+func TestOpenAICompatibleClientStreamsDeltasAndToolCalls(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"id\":\"cmpl-1\",\"choices\":[{\"delta\":{\"reasoning_content\":\"checking \"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"id\":\"cmpl-1\",\"choices\":[{\"delta\":{\"reasoning_content\":\"disk\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"id\":\"cmpl-1\",\"choices\":[{\"delta\":{\"content\":\"All \"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"id\":\"cmpl-1\",\"choices\":[{\"delta\":{\"content\":\"good.\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer ts.Close()
+
+	client := newOpenAICompatibleClient(ts.URL, "sk-test", http.DefaultClient)
+	var gotContent, gotReasoning string
+	res, err := client.chatStream(t.Context(), openAIChatRequest{
+		Model:    "deepseek-reasoner",
+		Messages: []openAIMessage{{Role: "user", Content: "status"}},
+	}, func(contentDelta, reasoningDelta string) {
+		gotContent += contentDelta
+		gotReasoning += reasoningDelta
+	})
+	require.NoError(t, err)
+	require.Equal(t, "All good.", gotContent)
+	require.Equal(t, "checking disk", gotReasoning)
+	require.Equal(t, "All good.", res.Choices[0].Message.Content)
+	require.Equal(t, "checking disk", res.Choices[0].Message.ReasoningContent)
+}
+
+func TestRedactAISecretsScrubsCredentials(t *testing.T) {
+	raw := "Authorization: Bearer supersecret123\nkey=sk-1234567890abcdef1234\n-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"
+	redacted := redactAISecrets(raw)
+	require.NotContains(t, redacted, "supersecret123")
+	require.NotContains(t, redacted, "sk-1234567890abcdef1234")
+	require.NotContains(t, redacted, "\nabc\n")
+	require.Contains(t, redacted, "[REDACTED PRIVATE KEY]")
+}

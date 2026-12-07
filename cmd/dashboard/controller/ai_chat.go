@@ -164,12 +164,34 @@ func runAIChatLoop(c *gin.Context, convID uint64, aiModel model.AIModel, apiKey 
 			return nil, err
 		}
 		emitAIChatEvent(sink, "provider.started", map[string]any{"round": round + 1})
-		res, err := client.chat(c.Request.Context(), openAIChatRequest{
+		reqPayload := openAIChatRequest{
 			Model:      aiModel.Model,
 			Messages:   messages,
 			Tools:      aiToolDefinitionsForMode(permissionMode),
 			ToolChoice: "auto",
-		})
+		}
+		var (
+			res *openAIChatResponse
+			err error
+		)
+		if sink != nil {
+			res, err = client.chatStream(c.Request.Context(), reqPayload, func(contentDelta, reasoningDelta string) {
+				if reasoningDelta != "" {
+					emitAIChatEvent(sink, "reasoning.delta", map[string]any{
+						"round": round + 1,
+						"delta": reasoningDelta,
+					})
+				}
+				if contentDelta != "" {
+					emitAIChatEvent(sink, "assistant.delta", map[string]any{
+						"round": round + 1,
+						"delta": contentDelta,
+					})
+				}
+			})
+		} else {
+			res, err = client.chat(c.Request.Context(), reqPayload)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -208,7 +230,7 @@ func runAIChatLoop(c *gin.Context, convID uint64, aiModel model.AIModel, apiKey 
 		if err := validateAIModelToolCalls(msg.ToolCalls); err != nil {
 			return nil, err
 		}
-		if permissionMode == aiPermissionConfirm && hasAIExecToolCall(msg.ToolCalls) {
+		if permissionMode == aiPermissionConfirm && hasAIWriteToolCall(msg.ToolCalls) {
 			approvalResponse, err := buildAIApprovalRequiredResponse(c, convID, out, allowed, msg, rounds)
 			if err == nil {
 				emitAIChatEvent(sink, "approval.required", approvalResponse)
@@ -242,12 +264,12 @@ func runAIChatLoop(c *gin.Context, convID uint64, aiModel model.AIModel, apiKey 
 			}
 			var toolContent string
 			if execution.err != nil {
-				view.Error = execution.err.Error()
+				view.Error = redactAISecrets(execution.err.Error())
 				view.Status = "failed"
-				toolContent = execution.err.Error()
+				toolContent = view.Error
 			} else {
 				raw, _ := json.Marshal(execution.result)
-				toolContent = string(raw)
+				toolContent = redactAISecrets(string(raw))
 			}
 			out.ToolCalls = append(out.ToolCalls, view)
 			emitAIChatEvent(sink, "tool.completed", view)
@@ -292,9 +314,9 @@ func validateAIModelToolCalls(calls []openAIToolCall) error {
 	return nil
 }
 
-func hasAIExecToolCall(calls []openAIToolCall) bool {
+func hasAIWriteToolCall(calls []openAIToolCall) bool {
 	for _, call := range calls {
-		if isAIExecToolName(call.Function.Name) {
+		if isAIWriteToolName(call.Function.Name) {
 			return true
 		}
 	}
@@ -321,8 +343,8 @@ func buildAIApprovalRequiredResponse(c *gin.Context, convID uint64, out *aiChatR
 			Name:      call.Function.Name,
 			Arguments: args,
 		}
-		if isAIExecToolName(call.Function.Name) {
-			if _, err := validateAIExecProposal(c, allowed, args); err != nil {
+		if isAIWriteToolName(call.Function.Name) {
+			if err := validateAIWriteToolProposal(c, allowed, call.Function.Name, args); err != nil {
 				view.Error = err.Error()
 				view.Status = "failed"
 				resolutions = append(resolutions, aiConfirmToolResolution{call: call, err: err})
@@ -396,8 +418,8 @@ func executeAIToolCalls(c *gin.Context, allowed aiServerAllowList, mode aiPermis
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if mode == aiPermissionObserver && isAIExecToolName(call.Function.Name) {
-				out[i].err = errors.New("observer mode blocks command execution")
+			if mode == aiPermissionObserver && isAIWriteToolName(call.Function.Name) {
+				out[i].err = errors.New("observer mode blocks write and execute operations")
 				return
 			}
 			out[i].result, out[i].err = runAITool(ctx, allowed, call.Function.Name, json.RawMessage(call.Function.Arguments))

@@ -1,8 +1,11 @@
 package controller
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -137,4 +140,40 @@ func deleteAIModel(c *gin.Context) (any, error) {
 		return nil, errors.New("not found")
 	}
 	return nil, nil
+}
+
+type aiModelTestResult struct {
+	OK        bool   `json:"ok"`
+	Model     string `json:"model"`
+	LatencyMS int64  `json:"latency_ms"`
+}
+
+func testAIModel(c *gin.Context) (*aiModelTestResult, error) {
+	var row model.AIModel
+	if err := singleton.DB.First(&row, c.Param("id")).Error; err != nil {
+		return nil, newGormError("%v", err)
+	}
+	apiKey, err := decryptAIAPIKey(singleton.Conf.JWTSecretKey, row.APIKeyCiphertext)
+	if err != nil {
+		return nil, errors.New("failed to decrypt model api key")
+	}
+	probeClient := newOpenAICompatibleClient(row.BaseURL, apiKey, &http.Client{Timeout: 20 * time.Second})
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
+	defer cancel()
+	start := time.Now()
+	_, err = probeClient.chat(ctx, openAIChatRequest{
+		Model: row.Model,
+		Messages: []openAIMessage{
+			{Role: "user", Content: "ping"},
+		},
+		MaxTokens: 1,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &aiModelTestResult{
+		OK:        true,
+		Model:     row.Model,
+		LatencyMS: time.Since(start).Milliseconds(),
+	}, nil
 }

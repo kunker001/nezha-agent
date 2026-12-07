@@ -1,4 +1,4 @@
-import { FetcherMethod, fetcher } from "./api"
+import { FetcherMethod, csrfHeaders, fetcher } from "./api"
 
 export type AIProvider = "openai" | "deepseek" | "custom"
 export type AIPermissionMode = "auto" | "confirm" | "observer"
@@ -157,8 +157,160 @@ export const deleteAIModel = async (id: number): Promise<void> => {
     return fetcher<void>(FetcherMethod.DELETE, `/api/v1/ai/models/${id}`, null)
 }
 
+export interface AIModelTestResult {
+    ok: boolean
+    model: string
+    latency_ms: number
+}
+
+export interface AIConversationCancelResponse {
+    conversation_id: number
+    cancelled: boolean
+    active: boolean
+}
+
+export interface AIChatStreamCallbacks {
+    onConversationStarted?: (payload: {
+        conversation_id: number
+        permission_mode: AIPermissionMode
+    }) => void
+    onProviderStarted?: (payload: { round: number }) => void
+    onReasoningDelta?: (delta: string) => void
+    onAssistantDelta?: (delta: string) => void
+    onToolStarted?: (call: { id?: string; name: string; arguments: unknown }) => void
+    onToolCompleted?: (call: AIChatToolCall) => void
+    onApprovalRequired?: (res: AIChatResponse) => void
+}
+
+export const testAIModel = async (id: number): Promise<AIModelTestResult> => {
+    return fetcher<AIModelTestResult>(FetcherMethod.POST, `/api/v1/ai/models/${id}/test`, null)
+}
+
 export const chatWithAIModel = async (data: AIChatRequest): Promise<AIChatResponse> => {
     return fetcher<AIChatResponse>(FetcherMethod.POST, "/api/v1/ai/chat", data)
+}
+
+export const streamChatWithAIModel = async (
+    data: AIChatRequest,
+    callbacks: AIChatStreamCallbacks = {},
+    signal?: AbortSignal,
+): Promise<AIChatResponse> => {
+    const path = "/api/v1/ai/chat/stream"
+    const response = await fetch(path, {
+        method: FetcherMethod.POST,
+        headers: {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+            ...csrfHeaders(FetcherMethod.POST, path),
+        },
+        body: JSON.stringify(data),
+        signal,
+    })
+    if (!response.ok) {
+        let message = response.statusText || `HTTP ${response.status}`
+        try {
+            const errJson = await response.json()
+            if (typeof errJson?.error === "string" && errJson.error) {
+                message = errJson.error
+            }
+        } catch {
+            // ignore non-JSON error body
+        }
+        throw new Error(message)
+    }
+    if (!response.body) {
+        throw new Error("streaming response body is unavailable")
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder("utf-8")
+    let buffer = ""
+    let finalResponse: AIChatResponse | null = null
+    let streamError: string | null = null
+
+    const dispatchBlock = (block: string) => {
+        const lines = block.split(/\r?\n/)
+        let eventName = "message"
+        const dataLines: string[] = []
+        for (const line of lines) {
+            if (!line || line.startsWith(":")) continue
+            if (line.startsWith("event:")) {
+                eventName = line.slice(6).trim()
+            } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).trimStart())
+            }
+        }
+        if (dataLines.length === 0) return
+        let payload: any
+        try {
+            payload = JSON.parse(dataLines.join("\n"))
+        } catch {
+            return
+        }
+        switch (eventName) {
+            case "conversation.started":
+                callbacks.onConversationStarted?.(payload)
+                break
+            case "provider.started":
+                callbacks.onProviderStarted?.(payload)
+                break
+            case "reasoning.delta":
+                if (typeof payload?.delta === "string" && payload.delta) {
+                    callbacks.onReasoningDelta?.(payload.delta)
+                }
+                break
+            case "assistant.delta":
+                if (typeof payload?.delta === "string" && payload.delta) {
+                    callbacks.onAssistantDelta?.(payload.delta)
+                }
+                break
+            case "tool.started":
+                callbacks.onToolStarted?.(payload)
+                break
+            case "tool.completed":
+                callbacks.onToolCompleted?.(payload)
+                break
+            case "approval.required":
+                callbacks.onApprovalRequired?.(payload)
+                break
+            case "done":
+                finalResponse = payload as AIChatResponse
+                break
+            case "error":
+                streamError =
+                    typeof payload?.message === "string" && payload.message
+                        ? payload.message
+                        : "stream failed"
+                break
+        }
+    }
+
+    while (true) {
+        const { done, value } = await reader.read()
+        if (value) {
+            buffer += decoder.decode(value, { stream: !done })
+            let sepIdx = buffer.search(/\r?\n\r?\n/)
+            while (sepIdx !== -1) {
+                const block = buffer.slice(0, sepIdx)
+                const match = buffer.slice(sepIdx).match(/^\r?\n\r?\n/)
+                buffer = buffer.slice(sepIdx + (match ? match[0].length : 2))
+                if (block.trim()) dispatchBlock(block)
+                sepIdx = buffer.search(/\r?\n\r?\n/)
+            }
+        }
+        if (done) {
+            if (buffer.trim()) dispatchBlock(buffer)
+            break
+        }
+    }
+
+    if (streamError) {
+        throw new Error(streamError)
+    }
+    if (!finalResponse) {
+        throw new Error("stream ended before completion")
+    }
+    return finalResponse
 }
 
 export const listAIConversations = async (modelID?: number): Promise<AIConversation[]> => {
@@ -169,8 +321,37 @@ export const listAIConversations = async (modelID?: number): Promise<AIConversat
     )
 }
 
+export const updateAIConversation = async (id: number, title: string): Promise<AIConversation> => {
+    return fetcher<AIConversation>(FetcherMethod.PATCH, `/api/v1/ai/conversations/${id}`, { title })
+}
+
+export const deleteAIConversation = async (id: number): Promise<void> => {
+    return fetcher<void>(FetcherMethod.DELETE, `/api/v1/ai/conversations/${id}`, null)
+}
+
 export const listAIConversationMessages = async (id: number): Promise<AIMessage[]> => {
     return fetcher<AIMessage[]>(FetcherMethod.GET, `/api/v1/ai/conversations/${id}/messages`, null)
+}
+
+export const listAIToolApprovals = async (
+    conversationID: number,
+    status?: string,
+): Promise<AIToolApprovalView[]> => {
+    return fetcher<AIToolApprovalView[]>(
+        FetcherMethod.GET,
+        `/api/v1/ai/conversations/${conversationID}/approvals`,
+        status ? { status } : null,
+    )
+}
+
+export const cancelAIConversationOperation = async (
+    conversationID: number,
+): Promise<AIConversationCancelResponse> => {
+    return fetcher<AIConversationCancelResponse>(
+        FetcherMethod.POST,
+        `/api/v1/ai/conversations/${conversationID}/cancel`,
+        null,
+    )
 }
 
 export const executeAICommand = async (data: AIExecRequest): Promise<AIExecResult> => {

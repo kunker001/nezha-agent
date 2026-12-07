@@ -7,17 +7,31 @@ import {
     AIModelView,
     AIPermissionMode,
     AIProvider,
+    AIToolApprovalView,
     AI_PROVIDER_OPTIONS,
+    cancelAIConversationOperation,
     chatWithAIModel,
     createAIModel,
     decideAIToolApproval,
+    deleteAIConversation,
     deleteAIModel,
     listAIConversationMessages,
     listAIConversations,
     listAIModels,
+    listAIToolApprovals,
+    streamChatWithAIModel,
+    testAIModel,
+    updateAIConversation,
     updateAIModel,
 } from "@/api/ai"
 import { getServers } from "@/api/server"
+import { ThinkingBlock } from "@/components/ai/ThinkingBlock"
+import {
+    QUICK_OPS_COMMANDS,
+    QuickOpsCommand,
+    buildConversationMarkdown,
+    filterQuickOpsCommands,
+} from "@/components/ai/quickOps"
 import { TerminalConnectionState, XtermComponent } from "@/components/terminal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -53,9 +67,11 @@ import { useAuth } from "@/hooks/useAuth"
 import useTerminal from "@/hooks/useTerminal"
 import { ModelServer } from "@/types"
 import {
+    Activity,
     ArrowLeft,
     Bot,
     Clock3,
+    Download,
     Expand,
     ExternalLink,
     Eye,
@@ -68,6 +84,7 @@ import {
     Server,
     ShieldCheck,
     SlidersHorizontal,
+    Square,
     Trash2,
     Wifi,
     WifiOff,
@@ -96,6 +113,8 @@ type ChatLine = {
     role: "user" | "assistant" | "tool"
     content: string
     reasoning?: string
+    isStreaming?: boolean
+    reasoningDurationMs?: number
     toolCall?: AIChatToolCall
     approvalDecision?: "approved" | "rejected"
     approvalPending?: "approving" | "rejecting"
@@ -121,7 +140,7 @@ const emptyForm: ModelFormState = {
 
 export default function AIPage() {
     const { t } = useTranslation()
-    const [searchParams] = useSearchParams()
+    const [searchParams, setSearchParams] = useSearchParams()
     const initialServerID = searchParams.get("server_id") || ""
     const { profile, loading: authLoading } = useAuth()
     const isAdmin = profile?.role === 0
@@ -135,6 +154,7 @@ export default function AIPage() {
     const activeServerID = initialServerID
     const [dialogOpen, setDialogOpen] = useState(false)
     const [editing, setEditing] = useState<ModelFormState>(emptyForm)
+    const [testingModel, setTestingModel] = useState(false)
     const [terminalRuns, setTerminalRuns] = useState<TerminalCommandRun[]>([])
 
     const appendAIToolRuns = useCallback((toolCalls: AIChatToolCall[] = []) => {
@@ -194,6 +214,18 @@ export default function AIPage() {
             toast(t("Error"), { description: e.message })
         }
     }
+    const handleTestModel = async (model: AIModelView) => {
+        if (typeof testAIModel !== "function") return
+        setTestingModel(true)
+        try {
+            const res = await testAIModel(model.id)
+            toast(t("AIModelTestSuccess", { latency: res.latency_ms }))
+        } catch (e: any) {
+            toast(t("Error"), { description: e.message })
+        } finally {
+            setTestingModel(false)
+        }
+    }
 
     return (
         <div className="flex h-full min-h-0 flex-col">
@@ -228,6 +260,22 @@ export default function AIPage() {
                         </SelectContent>
                     </Select>
                     {selectedModel && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            title={t("AIModelTest")}
+                            aria-label={t("AIModelTest")}
+                            disabled={testingModel}
+                            onClick={() => handleTestModel(selectedModel)}
+                        >
+                            {testingModel ? (
+                                <LoaderCircle className="h-4 w-4 animate-spin" />
+                            ) : (
+                                <Activity className="h-4 w-4" />
+                            )}
+                        </Button>
+                    )}
+                    {selectedModel && (
                         <Button variant="outline" size="sm" onClick={() => openEdit(selectedModel)}>
                             <Pencil className="h-4 w-4" />
                         </Button>
@@ -256,6 +304,12 @@ export default function AIPage() {
                 />
                 <LiveTerminalPanel
                     serverID={activeServerID}
+                    onSelectServerID={(nextID) => {
+                        const next = new URLSearchParams(searchParams)
+                        if (nextID) next.set("server_id", nextID)
+                        else next.delete("server_id")
+                        setSearchParams(next, { replace: true })
+                    }}
                     aiRuns={terminalRuns}
                 />
             </div>
@@ -299,19 +353,118 @@ function ConversationWorkspace({
     const [maxToolRounds, setMaxToolRounds] = useState("4")
     const [permissionMode, setPermissionMode] = useState<AIPermissionMode>("confirm")
     const [submitting, setSubmitting] = useState(false)
+    const [slashIndex, setSlashIndex] = useState(0)
+    const chatScrollRef = useRef<HTMLDivElement>(null)
+    const abortControllerRef = useRef<AbortController | null>(null)
+    const activeConvIDRef = useRef<number | undefined>(undefined)
+
+    const slashMatches = useMemo(() => filterQuickOpsCommands(message), [message])
+
+    useEffect(() => {
+        activeConvIDRef.current = conversationID
+    }, [conversationID])
 
     useEffect(() => {
         setConversationID(undefined)
         setLines([])
     }, [modelID])
 
+    useEffect(() => {
+        if (chatScrollRef.current) {
+            chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight
+        }
+    }, [lines])
+
     const loadConversation = async (conversation: AIConversation) => {
         try {
-            const messages = await listAIConversationMessages(conversation.id)
+            const [messages, pendingApprovals] = await Promise.all([
+                listAIConversationMessages(conversation.id),
+                typeof listAIToolApprovals === "function"
+                    ? listAIToolApprovals(conversation.id, "pending").catch(() => [])
+                    : Promise.resolve([] as AIToolApprovalView[]),
+            ])
             setConversationID(conversation.id)
-            setLines(messagesToLines(messages))
+            const restoredLines = messagesToLines(messages)
+            const approvalLines = pendingApprovals.map((approval) => {
+                const call: AIChatToolCall = {
+                    id: approval.tool_call_id,
+                    approval_id: approval.id,
+                    name: approval.tool_name,
+                    arguments: approval.arguments,
+                    status: "approval_required",
+                    requires_approval: true,
+                }
+                return {
+                    id: `pending-approval-${approval.id}`,
+                    role: "tool" as const,
+                    content: formatToolCall(call),
+                    toolCall: call,
+                }
+            })
+            setLines([...restoredLines, ...approvalLines])
         } catch (e: any) {
             toast(t("Error"), { description: e.message })
+        }
+    }
+
+    const handleRenameConversation = async (conversation: AIConversation) => {
+        if (typeof updateAIConversation !== "function") return
+        const nextTitle = window.prompt(t("AIRenameConversation"), conversation.title || "")
+        if (!nextTitle || !nextTitle.trim()) return
+        try {
+            await updateAIConversation(conversation.id, nextTitle.trim())
+            await mutateConversations()
+        } catch (e: any) {
+            toast(t("Error"), { description: e.message })
+        }
+    }
+
+    const handleDeleteConversation = async (conversation: AIConversation) => {
+        if (typeof deleteAIConversation !== "function") return
+        if (!window.confirm(t("AIConfirmDeleteConversation"))) return
+        try {
+            await deleteAIConversation(conversation.id)
+            if (conversationID === conversation.id) {
+                setConversationID(undefined)
+                setLines([])
+            }
+            await mutateConversations()
+        } catch (e: any) {
+            toast(t("Error"), { description: e.message })
+        }
+    }
+
+    const handleExportMarkdown = () => {
+        if (lines.length === 0) return
+        const activeConv = (conversations ?? []).find((c) => c.id === conversationID)
+        const title = activeConv?.title || t("AIOpsChat")
+        const markdown = buildConversationMarkdown(
+            title,
+            lines.map((line) => ({
+                role: line.role,
+                content: line.content,
+                reasoning: line.reasoning,
+                toolName: line.toolCall?.name,
+            })),
+        )
+        const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement("a")
+        link.href = url
+        link.download = `nezha-ai-ops-${conversationID ?? "chat"}.md`
+        link.click()
+        URL.revokeObjectURL(url)
+    }
+
+    const handleStop = async () => {
+        abortControllerRef.current?.abort()
+        const targetConvID = activeConvIDRef.current
+        if (targetConvID && typeof cancelAIConversationOperation === "function") {
+            try {
+                await cancelAIConversationOperation(targetConvID)
+            } catch {
+                // ignore if turn already finished
+            }
         }
     }
 
@@ -392,12 +545,12 @@ function ConversationWorkspace({
         }
     }
 
-    const submit = async () => {
+    const submitPrompt = async (overridePrompt?: string) => {
         if (!modelID) {
             toast(t("Error"), { description: t("AIModelRequired") })
             return
         }
-        const prompt = message.trim()
+        const prompt = (overridePrompt ?? message).trim()
         if (!prompt) {
             toast(t("Error"), { description: t("AIMessageRequired") })
             return
@@ -408,29 +561,169 @@ function ConversationWorkspace({
             return
         }
         setSubmitting(true)
-        const userLine = { id: `local-user-${Date.now()}`, role: "user" as const, content: prompt }
-        setLines((cur) => [...cur, userLine])
+        const stamp = Date.now()
+        const userLine: ChatLine = { id: `local-user-${stamp}`, role: "user", content: prompt }
+        const streamLineID = `stream-assistant-${stamp}`
+        const requestPayload = {
+            model_id: modelID,
+            conversation_id: conversationID,
+            message: prompt,
+            server_ids: serverID ? [Number(serverID)] : [],
+            max_tool_rounds: rounds,
+            permission_mode: permissionMode,
+        }
+
+        const useStream = typeof streamChatWithAIModel === "function"
+        const controller = new AbortController()
+        abortControllerRef.current = controller
+        const reasoningStartRef = { current: 0 }
+
+        setLines((cur) =>
+            useStream
+                ? [
+                    ...cur,
+                    userLine,
+                    {
+                        id: streamLineID,
+                        role: "assistant",
+                        content: "",
+                        reasoning: "",
+                        isStreaming: true,
+                    },
+                ]
+                : [...cur, userLine],
+        )
+
         try {
-            const res = await chatWithAIModel({
-                model_id: modelID,
-                conversation_id: conversationID,
-                message: prompt,
-                server_ids: serverID ? [Number(serverID)] : [],
-                max_tool_rounds: rounds,
-                permission_mode: permissionMode,
-            })
-            appendChatResponse(res)
+            let res: AIChatResponse
+            if (useStream) {
+                res = await streamChatWithAIModel(
+                    requestPayload,
+                    {
+                        onConversationStarted: (payload) => {
+                            activeConvIDRef.current = payload.conversation_id
+                            setConversationID(payload.conversation_id)
+                        },
+                        onReasoningDelta: (delta) => {
+                            if (!reasoningStartRef.current) reasoningStartRef.current = Date.now()
+                            setLines((cur) =>
+                                cur.map((line) =>
+                                    line.id === streamLineID
+                                        ? { ...line, reasoning: (line.reasoning ?? "") + delta }
+                                        : line,
+                                ),
+                            )
+                        },
+                        onAssistantDelta: (delta) => {
+                            setLines((cur) =>
+                                cur.map((line) =>
+                                    line.id === streamLineID
+                                        ? { ...line, content: line.content + delta }
+                                        : line,
+                                ),
+                            )
+                        },
+                        onToolStarted: (call) => {
+                            const toolLineID = `live-tool-${call.id ?? Date.now()}`
+                            const liveCall: AIChatToolCall = {
+                                id: call.id,
+                                name: call.name,
+                                arguments: call.arguments,
+                                status: "running",
+                            }
+                            setLines((cur) => {
+                                const idx = cur.findIndex((l) => l.id === streamLineID)
+                                const toolLine: ChatLine = {
+                                    id: toolLineID,
+                                    role: "tool",
+                                    content: formatToolCall(liveCall),
+                                    toolCall: liveCall,
+                                }
+                                if (idx === -1) return [...cur, toolLine]
+                                return [...cur.slice(0, idx), toolLine, ...cur.slice(idx)]
+                            })
+                        },
+                        onToolCompleted: (call) => {
+                            setLines((cur) =>
+                                cur.map((line) =>
+                                    line.role === "tool" && line.toolCall?.id && line.toolCall.id === call.id
+                                        ? { ...line, content: formatToolCall(call), toolCall: call }
+                                        : line,
+                                ),
+                            )
+                        },
+                    },
+                    controller.signal,
+                )
+                const reasoningDurationMs = reasoningStartRef.current
+                    ? Date.now() - reasoningStartRef.current
+                    : undefined
+                setConversationID(res.conversation_id)
+                setLines((cur) => {
+                    const withoutLiveTools = cur.filter(
+                        (line) => !line.id.startsWith("live-tool-") && line.id !== streamLineID,
+                    )
+                    const toolLines = (res.tool_calls ?? []).map((call, idx) => ({
+                        id: `tool-${stamp}-${idx}`,
+                        role: "tool" as const,
+                        content: formatToolCall(call),
+                        toolCall: call,
+                    }))
+                    return [
+                        ...withoutLiveTools,
+                        ...toolLines,
+                        {
+                            id: `assistant-${stamp}`,
+                            role: "assistant",
+                            content: res.answer,
+                            reasoning: res.reasoning_content,
+                            reasoningDurationMs,
+                            isStreaming: false,
+                        },
+                    ]
+                })
+                onToolCalls(res.tool_calls ?? [])
+            } else {
+                res = await chatWithAIModel(requestPayload)
+                appendChatResponse(res)
+            }
             setMessage("")
             await mutateConversations()
         } catch (e: any) {
-            setLines((cur) => [
-                ...cur,
-                { id: `error-${Date.now()}`, role: "assistant", content: e.message },
-            ])
-            toast(t("Error"), { description: e.message })
+            const aborted = e?.name === "AbortError" || controller.signal.aborted
+            setLines((cur) => {
+                const cleaned = cur.map((line) =>
+                    line.id === streamLineID ? { ...line, isStreaming: false } : line,
+                )
+                if (aborted) {
+                    return cleaned.map((line) =>
+                        line.id === streamLineID && !line.content
+                            ? { ...line, content: t("AIOperationCancelled") }
+                            : line,
+                    )
+                }
+                const withoutEmptyStream = cleaned.filter(
+                    (line) => !(line.id === streamLineID && !line.content && !line.reasoning),
+                )
+                return [
+                    ...withoutEmptyStream,
+                    { id: `error-${Date.now()}`, role: "assistant", content: e.message },
+                ]
+            })
+            if (!aborted) {
+                toast(t("Error"), { description: e.message })
+            }
         } finally {
+            abortControllerRef.current = null
             setSubmitting(false)
         }
+    }
+
+    const submit = () => submitPrompt()
+
+    const applyQuickOps = (cmd: QuickOpsCommand) => {
+        setMessage(cmd.prompt)
+        setSlashIndex(0)
     }
 
     return (
@@ -451,8 +744,21 @@ function ConversationWorkspace({
                         conversationID={conversationID}
                         isLoading={isLoading}
                         onSelect={loadConversation}
+                        onRename={handleRenameConversation}
+                        onDelete={handleDeleteConversation}
                     />
                     <PermissionModeMenu value={permissionMode} onValueChange={setPermissionMode} />
+                    {lines.length > 0 && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            title={t("AIExportMarkdown")}
+                            aria-label={t("AIExportMarkdown")}
+                            onClick={handleExportMarkdown}
+                        >
+                            <Download className="h-4 w-4" />
+                        </Button>
+                    )}
                     <Button variant="outline" size="sm" onClick={newConversation}>
                         <MessageSquarePlus className="mr-2 h-4 w-4" />
                         {t("AINewChat")}
@@ -460,11 +766,28 @@ function ConversationWorkspace({
                 </div>
             </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-                    <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                    <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
                         {lines.length === 0 ? (
-                            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                                {t("AIEmptyChat")}
+                            <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
+                                <div className="text-sm text-muted-foreground">
+                                    {t("AIEmptyChat")}
+                                </div>
+                                <div className="flex max-w-md flex-wrap justify-center gap-1.5">
+                                    {QUICK_OPS_COMMANDS.map((cmd) => (
+                                        <Button
+                                            key={cmd.slug}
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-7 text-xs font-normal"
+                                            disabled={!modelID || submitting}
+                                            onClick={() => applyQuickOps(cmd)}
+                                        >
+                                            /{cmd.slug} · {t(cmd.labelKey)}
+                                        </Button>
+                                    ))}
+                                </div>
                             </div>
                         ) : (
                             <div className="min-w-0 space-y-3">
@@ -478,7 +801,35 @@ function ConversationWorkspace({
                             </div>
                         )}
                     </div>
-                    <div className="shrink-0 border-t bg-background p-3">
+                    <div className="relative shrink-0 border-t bg-background p-3">
+                        {slashMatches.length > 0 && (
+                            <div
+                                role="listbox"
+                                aria-label={t("AIQuickCommands")}
+                                className="absolute inset-x-3 bottom-full mb-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-md"
+                            >
+                                {slashMatches.map((cmd, idx) => (
+                                    <button
+                                        key={cmd.slug}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={idx === slashIndex}
+                                        className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs ${
+                                            idx === slashIndex ? "bg-secondary" : "hover:bg-muted"
+                                        }`}
+                                        onMouseDown={(e) => {
+                                            e.preventDefault()
+                                            applyQuickOps(cmd)
+                                        }}
+                                    >
+                                        <span className="font-mono font-medium">/{cmd.slug}</span>
+                                        <span className="truncate text-muted-foreground">
+                                            {t(cmd.descKey)}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                         <details className="group mb-3 rounded-md border bg-muted/20">
                             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
                                 <span className="flex min-w-0 items-center gap-2 font-medium">
@@ -518,16 +869,64 @@ function ConversationWorkspace({
                                 className="min-h-20 min-w-0 flex-1 resize-y"
                                 placeholder={t("AIMessage")}
                                 value={message}
-                                onChange={(e) => setMessage(e.target.value)}
+                                onChange={(e) => {
+                                    setMessage(e.target.value)
+                                    setSlashIndex(0)
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.nativeEvent.isComposing) return
+                                    if (slashMatches.length > 0) {
+                                        if (e.key === "ArrowDown") {
+                                            e.preventDefault()
+                                            setSlashIndex((i) => (i + 1) % slashMatches.length)
+                                            return
+                                        }
+                                        if (e.key === "ArrowUp") {
+                                            e.preventDefault()
+                                            setSlashIndex(
+                                                (i) => (i - 1 + slashMatches.length) % slashMatches.length,
+                                            )
+                                            return
+                                        }
+                                        if (e.key === "Enter" && !e.shiftKey) {
+                                            e.preventDefault()
+                                            applyQuickOps(slashMatches[slashIndex] ?? slashMatches[0])
+                                            return
+                                        }
+                                        if (e.key === "Escape") {
+                                            e.preventDefault()
+                                            setMessage("")
+                                            return
+                                        }
+                                    }
+                                    if (e.key === "Enter" && !e.shiftKey) {
+                                        e.preventDefault()
+                                        if (!submitting && modelID) {
+                                            submit()
+                                        }
+                                    }
+                                }}
                             />
-                            <Button
-                                className="shrink-0"
-                                aria-label={t("Send")}
-                                onClick={submit}
-                                disabled={submitting || !modelID}
-                            >
-                                <Send className="h-4 w-4" />
-                            </Button>
+                            {submitting ? (
+                                <Button
+                                    variant="destructive"
+                                    className="shrink-0"
+                                    aria-label={t("AIStopGeneration")}
+                                    title={t("AIStopGeneration")}
+                                    onClick={handleStop}
+                                >
+                                    <Square className="h-4 w-4" />
+                                </Button>
+                            ) : (
+                                <Button
+                                    className="shrink-0"
+                                    aria-label={t("Send")}
+                                    onClick={submit}
+                                    disabled={submitting || !modelID}
+                                >
+                                    <Send className="h-4 w-4" />
+                                </Button>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -541,11 +940,15 @@ function HistoryPopover({
     conversationID,
     isLoading,
     onSelect,
+    onRename,
+    onDelete,
 }: {
     conversations: AIConversation[]
     conversationID?: number
     isLoading: boolean
     onSelect: (conversation: AIConversation) => Promise<void>
+    onRename: (conversation: AIConversation) => Promise<void>
+    onDelete: (conversation: AIConversation) => Promise<void>
 }) {
     const { t } = useTranslation()
     const [open, setOpen] = useState(false)
@@ -572,23 +975,45 @@ function HistoryPopover({
                         <div className="p-2 text-xs text-muted-foreground">{t("NoResults")}</div>
                     ) : (
                         conversations.map((conversation) => (
-                            <button
+                            <div
                                 key={conversation.id}
-                                type="button"
-                                className={`mb-1 w-full rounded-md px-2 py-2 text-left text-xs hover:bg-secondary ${
+                                className={`group mb-1 flex items-center gap-1 rounded-md px-2 py-1.5 text-xs hover:bg-secondary ${
                                     conversationID === conversation.id
                                         ? "bg-secondary text-primary"
                                         : ""
                                 }`}
-                                onClick={() => selectConversation(conversation)}
                             >
-                                <div className="truncate font-medium">
-                                    {conversation.title || t("Untitled")}
-                                </div>
-                                <div className="mt-1 truncate text-muted-foreground">
-                                    {new Date(conversation.updated_at).toLocaleString()}
-                                </div>
-                            </button>
+                                <button
+                                    type="button"
+                                    className="min-w-0 flex-1 text-left"
+                                    onClick={() => selectConversation(conversation)}
+                                >
+                                    <div className="truncate font-medium">
+                                        {conversation.title || t("Untitled")}
+                                    </div>
+                                    <div className="mt-0.5 truncate text-muted-foreground">
+                                        {new Date(conversation.updated_at).toLocaleString()}
+                                    </div>
+                                </button>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-6 w-6 shrink-0 opacity-0 group-hover:opacity-100"
+                                    aria-label={t("AIRenameConversation")}
+                                    onClick={() => onRename(conversation)}
+                                >
+                                    <Pencil className="h-3 w-3" />
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-6 w-6 shrink-0 text-destructive opacity-0 group-hover:opacity-100"
+                                    aria-label={t("Delete")}
+                                    onClick={() => onDelete(conversation)}
+                                >
+                                    <Trash2 className="h-3 w-3" />
+                                </Button>
+                            </div>
                         ))
                     )}
                 </div>
@@ -696,27 +1121,32 @@ function ChatBubble({
                         {isUser ? t("You") : t("AIAnswer")}
                     </div>
                 )}
-                {line.reasoning && (
-                    <details className="mb-2 rounded border bg-muted/40 px-2 py-1.5">
-                        <summary className="cursor-pointer text-xs font-medium">
-                            {t("AIReasoning")}
-                        </summary>
-                        <div className="mt-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">
-                            {line.reasoning}
-                        </div>
-                    </details>
+                {(line.reasoning || (line.isStreaming && !line.content)) && (
+                    <ThinkingBlock
+                        content={line.reasoning ?? ""}
+                        isStreaming={!!line.isStreaming && !line.content}
+                        durationMs={line.reasoningDurationMs}
+                    />
                 )}
                 {isTool && line.toolCall ? (
                     <details>
-                        <summary className="cursor-pointer break-all font-medium">
-                            {toolCallTitle(line.toolCall)}
+                        <summary className="flex cursor-pointer items-center gap-1.5 break-all font-medium">
+                            {line.toolCall.status === "running" && (
+                                <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                            )}
+                            <span>{toolCallTitle(line.toolCall)}</span>
                         </summary>
                         <div className="mt-2 whitespace-pre-wrap break-words border-t pt-2 font-mono text-xs text-muted-foreground">
                             {line.content}
                         </div>
                     </details>
                 ) : (
-                    <div className="whitespace-pre-wrap break-words">{line.content}</div>
+                    <div className="whitespace-pre-wrap break-words">
+                        {line.content}
+                        {line.isStreaming && line.content && (
+                            <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-current align-middle" />
+                        )}
+                    </div>
                 )}
                 {line.approvalDecision && (
                     <div className="mt-3 border-t pt-2">
@@ -770,9 +1200,11 @@ function ChatBubble({
 
 function LiveTerminalPanel({
     serverID,
+    onSelectServerID,
     aiRuns,
 }: {
     serverID: string
+    onSelectServerID?: (serverID: string) => void
     aiRuns: TerminalCommandRun[]
 }) {
     const { t } = useTranslation()
@@ -815,6 +1247,20 @@ function LiveTerminalPanel({
                     </div>
                 </div>
                 <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+                    {!serverID && serverOptions.length > 0 && onSelectServerID && (
+                        <Select value={serverID} onValueChange={onSelectServerID}>
+                            <SelectTrigger className="h-8 w-48">
+                                <SelectValue placeholder={t("Results.SelectServer")} />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {serverOptions.map((server) => (
+                                    <SelectItem key={server.id} value={String(server.id)}>
+                                        #{server.id} {server.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    )}
                     <Button
                         variant="outline"
                         size="icon"
@@ -999,12 +1445,12 @@ function formatToolCall(call: AIChatToolCall): string {
 }
 
 function toolCallTitle(call: AIChatToolCall): string {
-    if (!isRecord(call.arguments)) return call.name
-    const command = formatCommand(
-        stringField(call.arguments, "cmd"),
-        arrayField(call.arguments, "args"),
-    )
-    return command || call.name
+    const args = normalizeToolArgs(call.arguments)
+    const command = formatCommand(stringField(args, "cmd"), arrayField(args, "args"))
+    if (command) return command
+    const path = stringField(args, "path")
+    if (path) return `${call.name}: ${path}`
+    return call.name
 }
 
 function messagesToLines(messages: AIMessage[]): ChatLine[] {
