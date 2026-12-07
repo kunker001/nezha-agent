@@ -1,133 +1,169 @@
 <div align="center">
   <br>
-  <img width="360" style="max-width:80%" src=".github/brand.svg" title="哪吒监控 Nezha Monitoring">
+  <img width="360" style="max-width:80%" src=".github/brand.svg" title="哪吒监控 Nezha Agent Dashboard">
   <br>
-  <small><i>LOGO designed by <a href="https://xio.ng" target="_blank">熊大</a> .</i></small>
+  <br>
+  <a href="https://github.com/kunker001/nezha-agent-dashboard/releases">
+    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/kunker001/nezha-agent-dashboard?color=brightgreen&style=for-the-badge&logo=github&label=Release">
+  </a>&nbsp;
+  <a href="https://github.com/kunker001/nezha-agent-dashboard/actions">
+    <img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/kunker001/nezha-agent-dashboard/release.yml?branch=main&style=for-the-badge&logo=github&label=Release%20CI">
+  </a>&nbsp;
+  <a href="https://github.com/kunker001/nezha-agent-dashboard/pkgs/container/nezha-agent-dashboard">
+    <img alt="Docker Image" src="https://img.shields.io/badge/GHCR-nezha--agent--dashboard-2496ED?style=for-the-badge&logo=docker&logoColor=white">
+  </a>&nbsp;
+  <img alt="Go Version" src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=for-the-badge&logo=go&logoColor=white">&nbsp;
+  <a href="LICENSE">
+    <img alt="License" src="https://img.shields.io/github/license/kunker001/nezha-agent-dashboard?style=for-the-badge">
+  </a>
   <br><br>
-<img alt="GitHub release (with filter)" src="https://img.shields.io/github/v/release/nezhahq/nezha?color=brightgreen&style=for-the-badge&logo=github&label=Dashboard">&nbsp;<img src="https://img.shields.io/github/v/release/nezhahq/agent?color=brightgreen&label=Agent&style=for-the-badge&logo=github">&nbsp;<img src="https://img.shields.io/github/actions/workflow/status/nezhahq/agent/agent.yml?label=Agent%20CI&logo=github&style=for-the-badge">&nbsp;<a href="https://hosted.weblate.org/engage/nezha/"><img src="https://img.shields.io/weblate/progress/nezha?color=brightgreen&label=Translated&style=for-the-badge&logo=weblate" alt="Translation status" /></a>
-  <br>
-  <br>
-  <a href="https://trendshift.io/repositories/12344?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-12344" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/12344" alt="nezhahq%2Fnezha | Trendshift" width="250" height="55"/></a>
-  <br>
-  <br>
-  <p>:trollface: <b>Nezha Monitoring: Self-hostable, lightweight, servers and websites monitoring and O&M tool.</b></p>
-  <p>Supports <b>monitoring</b> system status, HTTP (SSL certificate change, upcoming expiration, expired), TCP, Ping and supports <b>push alerts</b>, run scheduled tasks and <b>web terminal</b>.</p>
+  <p><b>Nezha Agent Dashboard</b> — 基于 <a href="https://github.com/nezhahq/nezha">哪吒监控 (Nezha)</a> 深度增强的轻量级服务器运维与可观测性控制台。</p>
+  <p>集成了 <b>实时网络抓包与 TCP 客户端分流</b>、<b>性能监控（CPU / 内存 / 进程）</b>、<b>磁盘空间与大文件分析</b>、<b>端口转发管理</b>、<b>AI 运维助手</b>、<b>服务发布</b> 与 <b>Web 终端 / 文件管理</b>。</p>
 </div>
 
-\>> Telegram Channel: [哪吒监控（中文通知频道）](https://t.me/nezhanews)<br>
-\>> Telegram Group: [Nezha Monitoring Global (English Only)](https://t.me/nezhamonitoring_global), [哪吒监控（中文群组）](https://t.me/nezhamonitoring)
+---
 
-\>> [Use Cases | 我们的用户](https://www.google.com/search?q=%22%E5%93%AA%E5%90%92%E7%9B%91%E6%8E%A7+Nezha+Monitoring%22) (Google) <br>
+## 核心特性
 
-## Sponsors / 赞助商
+### 1. 实时网络抓包 & TCP 客户端多选分流抓包
+- **TCP 客户端发现与多选分流**：输入本地 TCP 监听端口或一键点选自动识别的本机监听端口，通过 `ss` / `netstat` / `/proc/net/tcp(6)` 实时列出已连接的客户端；勾选任意多个客户端并发抓包，**服务端按客户端实时分流写入独立 `.pcap` 文件**，列表实时刷新各客户端抓包数、速率（`pkt/s`）与文件大小，支持单客户端下载或全部打包 `.zip` 导出。
+- **实时流式抓包与协议解析**：通过 Agent PTY 流式回传标准 libpcap 数据，内置虚拟滚动报文列表、协议层级解析树（Ethernet / SLL / SLL2 / IPv4 / IPv6 / TCP / UDP / SIP / HTTP / DNS 等）与十六进制/ASCII 原始视图。
+- **GB28181 / SIP 专项过滤**：支持按 20 位国标通道 ID、SIP 请求方法（`INVITE` / `REGISTER` / `MESSAGE` 等）、响应状态码及 GB28181 `CmdType`（`Keepalive` / `Catalog` / `RecordInfo` 等）精准过滤。
+- **内置多架构静态 `tcpdump` 离线部署**：内置 `x86_64`、`aarch64`、`armhf`、`x86` 静态 `tcpdump` 包，目标主机无 `tcpdump` 时可在界面一键离线推送安装。
 
-> 🤝 Sponsorship slot available / 赞助位待认领
+### 2. 性能监控（CPU 占用 & 内存占用查看）
+- **CPU 多维观测**：基于 `/proc/stat` 双采样计算实时总 CPU 使用率、时间片构成（User / Sys / IOWait / Nice / IRQ / Steal / Idle）、所有逻辑核（`cpu0..cpuN`）单核负载网格，以及 Load Average（1/5/15）、运行队列与系统运行时长。
+- **内存与 Swap 细分**：读取 `/proc/meminfo` 展示物理内存实际已用、Available、Free、Buffers、Page Cache、Slab（含可回收 Slab）、Shmem 与 Swap 占用比例。
+- **实时趋势与进程排行**：支持自动刷新间隔（关闭 / 3s / 5s / 10s）与最近 60 次采样的 CPU/内存实时趋势折线图；提供 **Top CPU** 与 **Top 内存** 进程排行表，支持关键字筛选与完整命令行一键复制。
 
-## User Guide
+### 3. 磁盘文件分析
+- **分区与 Inode 概览**：展示各挂载点容量、可用空间、空间占比与 Inode 占用进度条，支持切换显示/隐藏 `tmpfs` / `overlay` 等虚拟文件系统，点击挂载点直接进入分析。
+- **目录空间逐层下钻**：统计指定目录下子目录与文件占用大小及百分比，支持面包屑导航、返回上级、快捷路径（`/`、`/var`、`/var/log`、`/home`、`/opt`、`/tmp`）及 `-x` 仅限当前文件系统统计。
+- **大文件扫描与后缀分布**：按自定义阈值（`≥ 1 MB` ~ `≥ 1 GB`）与 Top N 扫描大文件，自动汇总按文件后缀（`.log`、`.tar.gz`、`.mp4`、`.pcap` 等）的空间分布并支持点击筛选与路径复制。
 
-- [English](https://nezhahq.github.io/en_US/index.html)
-- [中文文档](https://nezhahq.github.io/index.html)
+### 4. 管理后台与运维能力增强
+- **Astryx 极简管理控制台**：基于 `@astryxdesign/core` 与 React 19 + Tailwind CSS 重构管理端 UI，支持服务器列表在线状态优先排序、搜索过滤、快捷端口转发管理弹窗与创建时间/最近上线时间展示。
+- **Web 终端 & 文件管理 & 批量部署**：支持在线 WebSSH 终端、远程文件浏览器与上传下载、服务发布模板与批量发布任务。
+- **AI 运维与安全治理**：内置受控 AI 运维对话与命令审批（支持 MCP / OAuth2 / PAT 细粒度 Scope）、Agent 设备接入审批（`RejectedAgentDevices`）、上线下线记录与内置 WAF。
 
-## Contributing
+---
 
-### Translation
+## 界面截图
 
-<a href="https://hosted.weblate.org/engage/nezha/">
-<img src="https://hosted.weblate.org/widget/nezha/multi-blue.svg" alt="Translation status" />
-</a>
+### 服务器总览
+![服务器总览](docs/screenshots/server-list.png)
 
-Is Nezha not in your language, or the translation is incorrect or incomplete? Get involved in the translations on [Hosted Weblate](https://hosted.weblate.org/engage/nezha/).
+### 实时网络抓包与协议解析（支持 SIP / GB28181）
+![实时网络抓包](docs/screenshots/capture-live.png)
 
-## Screenshots
+### TCP 客户端列表多选抓包（实时抓包数 & 每客户端独立 `.pcap` 文件）
+![TCP 客户端多选抓包](docs/screenshots/capture-tcp-clients.png)
 
-| 用户前台 [@hamster1963](https://github.com/hamster1963) | 管理后台 [@nezhahq](https://github.com/nezhahq) |
-|---|---|
-| ![user](.github/user-frontend.20241128.png)  | ![admin](.github/admin-frontend.20241220.jpg)  |
-| [hamster1963/nezha-dash](https://github.com/hamster1963/nezha-dash)  | [nezhahq/admin-frontend](https://github.com/nezhahq/admin-frontend)  |
+### 性能监控（CPU 多核 / 内存详情 / 实时趋势 / Top 进程）
+![性能监控](docs/screenshots/resource-monitor.png)
 
-add your theme to [service/singleton/frontend-templates.yaml](service/singleton/frontend-templates.yaml)
+### 磁盘文件分析（分区 Inode / 目录占用下钻 / 大文件扫描）
+![磁盘分析](docs/screenshots/disk-analysis.png)
 
-## Contributors
+---
 
-<!--GAMFC_DELIMITER-->
-<a href="https://github.com/naiba" title="naiba"><img src="https://avatars.githubusercontent.com/u/29243953?v=4" width="50;" alt="naiba"/></a>
-<a href="https://github.com/uubulb" title="UUBulb"><img src="https://avatars.githubusercontent.com/u/35923940?v=4" width="50;" alt="UUBulb"/></a>
-<a href="https://github.com/AkkiaS7" title="Akkia"><img src="https://avatars.githubusercontent.com/u/68485070?v=4" width="50;" alt="Akkia"/></a>
-<a href="https://github.com/matchch" title="卖女孩的小火柴"><img src="https://avatars.githubusercontent.com/u/44471469?v=4" width="50;" alt="卖女孩的小火柴"/></a>
-<a href="https://github.com/nap0o" title="nap0o"><img src="https://avatars.githubusercontent.com/u/144927971?v=4" width="50;" alt="nap0o"/></a>
-<a href="https://github.com/dysf888" title="黑歌"><img src="https://avatars.githubusercontent.com/u/47450409?v=4" width="50;" alt="黑歌"/></a>
-<a href="https://github.com/xykt" title="xykt"><img src="https://avatars.githubusercontent.com/u/152045469?v=4" width="50;" alt="xykt"/></a>
-<a href="https://github.com/weblate" title="Weblate (bot)"><img src="https://avatars.githubusercontent.com/u/1607653?v=4" width="50;" alt="Weblate (bot)"/></a>
-<a href="https://github.com/MikoyChinese" title="MikoyChinese"><img src="https://avatars.githubusercontent.com/u/22676744?v=4" width="50;" alt="MikoyChinese"/></a>
-<a href="https://github.com/JackieSung4ev" title="JackieSung4ev"><img src="https://avatars.githubusercontent.com/u/24974735?v=4" width="50;" alt="JackieSung4ev"/></a>
-<a href="https://github.com/77-QiQi" title="77-QiQi"><img src="https://avatars.githubusercontent.com/u/87052253?v=4" width="50;" alt="77-QiQi"/></a>
-<a href="https://github.com/cantoblanco" title="Kris"><img src="https://avatars.githubusercontent.com/u/116849421?v=4" width="50;" alt="Kris"/></a>
-<a href="https://github.com/lemoeo" title="Lemoe"><img src="https://avatars.githubusercontent.com/u/18618627?v=4" width="50;" alt="Lemoe"/></a>
-<a href="https://github.com/spiritLHLS" title="spiritlhl"><img src="https://avatars.githubusercontent.com/u/103393591?v=4" width="50;" alt="spiritlhl"/></a>
-<a href="https://github.com/liuyanxi975" title="刘颜溪"><img src="https://avatars.githubusercontent.com/u/24417037?v=4" width="50;" alt="刘颜溪"/></a>
-<a href="https://github.com/CosmosZ-code" title="CosmosZ-code"><img src="https://avatars.githubusercontent.com/u/81398224?v=4" width="50;" alt="CosmosZ-code"/></a>
-<a href="https://github.com/lvgj-stack" title="Ko no dio"><img src="https://avatars.githubusercontent.com/u/38449861?v=4" width="50;" alt="Ko no dio"/></a>
-<a href="https://github.com/hhhkkk520" title="Kris"><img src="https://avatars.githubusercontent.com/u/52115472?v=4" width="50;" alt="Kris"/></a>
-<a href="https://github.com/Mmx233" title="Mmx233"><img src="https://avatars.githubusercontent.com/u/36563672?v=4" width="50;" alt="Mmx233"/></a>
-<a href="https://github.com/rootmelo92118" title="rootmelo92118"><img src="https://avatars.githubusercontent.com/u/32770959?v=4" width="50;" alt="rootmelo92118"/></a>
-<a href="https://github.com/Moraxyc" title="Moraxyc Xu"><img src="https://avatars.githubusercontent.com/u/69713071?v=4" width="50;" alt="Moraxyc Xu"/></a>
-<a href="https://github.com/hamster1963" title="仓鼠"><img src="https://avatars.githubusercontent.com/u/71394853?v=4" width="50;" alt="仓鼠"/></a>
-<a href="https://github.com/1ridic" title="1ridic"><img src="https://avatars.githubusercontent.com/u/88495501?v=4" width="50;" alt="1ridic"/></a>
-<a href="https://github.com/zhucaidan" title="zhucaidan"><img src="https://avatars.githubusercontent.com/u/47970938?v=4" width="50;" alt="zhucaidan"/></a>
-<a href="https://github.com/iilemon" title="Sean"><img src="https://avatars.githubusercontent.com/u/33201711?v=4" width="50;" alt="Sean"/></a>
-<a href="https://github.com/lyj0309" title="lyj"><img src="https://avatars.githubusercontent.com/u/50474995?v=4" width="50;" alt="lyj"/></a>
-<a href="https://github.com/fscarmen" title="fscarmen"><img src="https://avatars.githubusercontent.com/u/62703343?v=4" width="50;" alt="fscarmen"/></a>
-<a href="https://github.com/ch8o" title="windingFlame"><img src="https://avatars.githubusercontent.com/u/9103372?v=4" width="50;" alt="windingFlame"/></a>
-<a href="https://github.com/MemoryShadow" title="JSker9"><img src="https://avatars.githubusercontent.com/u/31596045?v=4" width="50;" alt="JSker9"/></a>
-<a href="https://github.com/HsukqiLee" title="Hsukqi Lee"><img src="https://avatars.githubusercontent.com/u/79034142?v=4" width="50;" alt="Hsukqi Lee"/></a>
-<a href="https://github.com/DarcJC" title="Darc Z."><img src="https://avatars.githubusercontent.com/u/53445798?v=4" width="50;" alt="Darc Z."/></a>
-<a href="https://github.com/Creling" title="Creling"><img src="https://avatars.githubusercontent.com/u/43109504?v=4" width="50;" alt="Creling"/></a>
-<a href="https://github.com/coreff" title="Core F"><img src="https://avatars.githubusercontent.com/u/38347122?v=4" width="50;" alt="Core F"/></a>
-<a href="https://github.com/NikoCat233" title="NikoCat233"><img src="https://avatars.githubusercontent.com/u/139348239?v=4" width="50;" alt="NikoCat233"/></a>
-<a href="https://github.com/wellcoming" title="Coming Wel"><img src="https://avatars.githubusercontent.com/u/74850890?v=4" width="50;" alt="Coming Wel"/></a>
-<a href="https://github.com/acgpiano" title="Acgpiano"><img src="https://avatars.githubusercontent.com/u/15900800?v=4" width="50;" alt="Acgpiano"/></a>
-<a href="https://github.com/eya46" title="eya46"><img src="https://avatars.githubusercontent.com/u/61458340?v=4" width="50;" alt="eya46"/></a>
-<a href="https://github.com/guoyongchang" title="guoyongchang"><img src="https://avatars.githubusercontent.com/u/10484506?v=4" width="50;" alt="guoyongchang"/></a>
-<a href="https://github.com/hiDandelion" title="霧島拓真"><img src="https://avatars.githubusercontent.com/u/77157418?v=4" width="50;" alt="霧島拓真"/></a>
-<a href="https://github.com/honeok" title="honeok"><img src="https://avatars.githubusercontent.com/u/100125733?v=4" width="50;" alt="honeok"/></a>
-<a href="https://github.com/yuanweize" title="IYUANWEIZE"><img src="https://avatars.githubusercontent.com/u/30067203?v=4" width="50;" alt="IYUANWEIZE"/></a>
-<a href="https://github.com/igophper" title="igophper"><img src="https://avatars.githubusercontent.com/u/34326532?v=4" width="50;" alt="igophper"/></a>
-<a href="https://github.com/lvyaoting" title="lvyaoting"><img src="https://avatars.githubusercontent.com/u/166296299?v=4" width="50;" alt="lvyaoting"/></a>
-<a href="https://github.com/quanljh" title="quanljh"><img src="https://avatars.githubusercontent.com/u/38105306?v=4" width="50;" alt="quanljh"/></a>
-<a href="https://github.com/unclezs" title="unclezs"><img src="https://avatars.githubusercontent.com/u/42318775?v=4" width="50;" alt="unclezs"/></a>
-<a href="https://github.com/xvkong233" title="虚空"><img src="https://avatars.githubusercontent.com/u/88175491?v=4" width="50;" alt="虚空"/></a>
-<a href="https://github.com/ysicing" title="缘生"><img src="https://avatars.githubusercontent.com/u/8605565?v=4" width="50;" alt="缘生"/></a>
-<a href="https://github.com/yanhao98" title="严浩"><img src="https://avatars.githubusercontent.com/u/37316281?v=4" width="50;" alt="严浩"/></a>
-<a href="https://github.com/arkylin" title="凌"><img src="https://avatars.githubusercontent.com/u/35104502?v=4" width="50;" alt="凌"/></a>
-<a href="https://github.com/yumusb" title="榆木"><img src="https://avatars.githubusercontent.com/u/43062104?v=4" width="50;" alt="榆木"/></a>
-<a href="https://github.com/colour93" title="93"><img src="https://avatars.githubusercontent.com/u/64313711?v=4" width="50;" alt="93"/></a>
-<a href="https://github.com/wwng2333" title=":D"><img src="https://avatars.githubusercontent.com/u/17147265?v=4" width="50;" alt=":D"/></a>
-<a href="https://github.com/Es-dese" title="Esdese"><img src="https://avatars.githubusercontent.com/u/71542548?v=4" width="50;" alt="Esdese"/></a>
-<a href="https://github.com/GreenTeodoro839" title="GreenTeodoro839"><img src="https://avatars.githubusercontent.com/u/77104800?v=4" width="50;" alt="GreenTeodoro839"/></a>
-<a href="https://github.com/techotaku" title="Ian Li"><img src="https://avatars.githubusercontent.com/u/1948179?v=4" width="50;" alt="Ian Li"/></a>
-<a href="https://github.com/KorenKrita" title="KorenKrita"><img src="https://avatars.githubusercontent.com/u/22239339?v=4" width="50;" alt="KorenKrita"/></a>
-<a href="https://github.com/funnyzak" title="Leon"><img src="https://avatars.githubusercontent.com/u/2562087?v=4" width="50;" alt="Leon"/></a>
-<a href="https://github.com/MartijnLindeman" title="Martijn Lindeman"><img src="https://avatars.githubusercontent.com/u/78365708?v=4" width="50;" alt="Martijn Lindeman"/></a>
-<a href="https://github.com/silver-ymz" title="Mingzhuo Yin"><img src="https://avatars.githubusercontent.com/u/78400701?v=4" width="50;" alt="Mingzhuo Yin"/></a>
-<a href="https://github.com/dreamingsleeping" title="Nanjing Hopefun Network Technology Co. Ltd."><img src="https://avatars.githubusercontent.com/u/13828658?v=4" width="50;" alt="Nanjing Hopefun Network Technology Co. Ltd."/></a>
-<a href="https://github.com/Septrum101" title="Spetrum"><img src="https://avatars.githubusercontent.com/u/11692994?v=4" width="50;" alt="Spetrum"/></a>
-<a href="https://github.com/IamTaoChen" title="Tao Chen"><img src="https://avatars.githubusercontent.com/u/42793494?v=4" width="50;" alt="Tao Chen"/></a>
-<a href="https://github.com/nickfox-taterli" title="Tater Li"><img src="https://avatars.githubusercontent.com/u/19658596?v=4" width="50;" alt="Tater Li"/></a>
-<a href="https://github.com/TomyJan" title="TomyJan"><img src="https://avatars.githubusercontent.com/u/67973160?v=4" width="50;" alt="TomyJan"/></a>
-<a href="https://github.com/hmsjy2017" title="Tony"><img src="https://avatars.githubusercontent.com/u/42692274?v=4" width="50;" alt="Tony"/></a>
-<a href="https://github.com/ace-consultoria" title="ace-consultoria"><img src="https://avatars.githubusercontent.com/u/263983342?v=4" width="50;" alt="ace-consultoria"/></a>
-<a href="https://github.com/adminsama" title="adminsama"><img src="https://avatars.githubusercontent.com/u/60880076?v=4" width="50;" alt="adminsama"/></a>
-<a href="https://github.com/railzen" title="Chra"><img src="https://avatars.githubusercontent.com/u/48409318?v=4" width="50;" alt="Chra"/></a>
-<a href="https://github.com/Mubelotix" title="Mubelotix"><img src="https://avatars.githubusercontent.com/u/42696684?v=4" width="50;" alt="Mubelotix"/></a>
-<a href="https://github.com/ryrenz" title="Ryrenz"><img src="https://avatars.githubusercontent.com/u/163799701?v=4" width="50;" alt="Ryrenz"/></a>
-<a href="https://github.com/Sam5440" title="Sam5440"><img src="https://avatars.githubusercontent.com/u/47051833?v=4" width="50;" alt="Sam5440"/></a>
-<a href="https://github.com/zhdsmy" title="zhdsmy"><img src="https://avatars.githubusercontent.com/u/8348149?v=4" width="50;" alt="zhdsmy"/></a>
+## 快速安装与部署
 
-<!--GAMFC_DELIMITER_END-->
+> 安装包已统一命名为 `nezha-dashboard-linux-<arch>`，支持 Linux `amd64` / `arm64` / `armv7` 一键安装与服务托管。
 
-## Special Thanks
-- [IPInfo](https://ipinfo.io/) for providing an accurate GeoIP Database.
+### 方式一：Linux 在线一键安装（推荐）
 
-## Star History
+自动识别 `x86_64`、`arm64`、`armv7` 架构，下载对应发行包并配置 systemd 服务：
 
-[![Star History Chart](https://star-history.dera.page/svg?repos=nezhahq/nezha&type=Timeline)](https://star-history.dera.page/#nezhahq/nezha&Timeline)
+```bash
+curl -fsSL https://raw.githubusercontent.com/kunker001/nezha-agent-dashboard/main/script/install-online.sh | sudo sh
+```
+
+指定监听端口（默认 `8008`）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kunker001/nezha-agent-dashboard/main/script/install-online.sh | sudo env NZ_LISTEN_PORT=8009 sh
+```
+
+卸载：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kunker001/nezha-agent-dashboard/main/script/install-online.sh | sudo sh -s -- --uninstall
+```
+
+### 方式二：离线单文件安装包（`.run`）或压缩包（`.tar.gz`）
+
+从 [Releases](https://github.com/kunker001/nezha-agent-dashboard/releases) 下载对应架构的安装包：
+
+```bash
+# 1) 单文件自解压安装包（以 amd64 为例）
+chmod +x nezha-dashboard-linux-amd64-installer.run
+sudo ./nezha-dashboard-linux-amd64-installer.run
+
+# 2) 或使用 tar.gz 压缩包
+tar -xzf nezha-dashboard-linux-amd64.tar.gz
+cd nezha-dashboard-linux-amd64
+sudo ./install.sh
+```
+
+### 方式三：Docker / Docker Compose 部署
+
+多架构镜像已发布至 GHCR（支持 `linux/amd64`、`linux/arm64`、`linux/arm/v7`）：
+
+```bash
+docker run -d \
+  --name nezha-dashboard \
+  --restart unless-stopped \
+  --network host \
+  -e TZ=Asia/Shanghai \
+  -e NZ_ENABLE_AI_OPS=true \
+  -e NZ_LISTEN_PORT=8008 \
+  -v ./data:/dashboard/data \
+  ghcr.io/kunker001/nezha-agent-dashboard:latest
+```
+
+或使用 [docker-compose.prod.yml](docker-compose.prod.yml)：
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
+```
+
+---
+
+## 本地开发与源码构建
+
+### 环境要求
+- Go `1.26+`
+- Node.js `20+`（推荐 `24`）
+
+### 构建前端与后端
+
+```bash
+# 1. 构建管理端前端
+cd admin-frontend
+npm ci
+npm run build
+cd ..
+
+# 2. 同步静态资源到后端 embed 目录
+rm -rf cmd/dashboard/admin-dist
+mkdir -p cmd/dashboard/admin-dist
+cp -r admin-frontend/dist/. cmd/dashboard/admin-dist/
+
+# 3. 编译 Dashboard 二进制
+go build -tags go_json -trimpath -o nezha-dashboard ./cmd/dashboard
+```
+
+### 运行单元测试
+
+```bash
+go test ./pkg/packetcapture/... ./pkg/sysinspect/...
+go test ./cmd/dashboard/controller -run "TestCapture|TestMultiCapture"
+```
+
+---
+
+## 致谢与许可
+
+- 本项目基于开源项目 [nezhahq/nezha](https://github.com/nezhahq/nezha) 构建与扩展，遵循原仓库 [LICENSE](LICENSE) 开源协议。
+- GeoIP 数据库由 [IPInfo](https://ipinfo.io/) 提供支持。

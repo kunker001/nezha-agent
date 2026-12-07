@@ -378,7 +378,7 @@ jobs:
           \`\`\`
           \`\`\`bash
           docker run -d \\
-            --name nezha-agent \\
+            --name nezha-dashboard \\
             --restart unless-stopped \\
             --network host \\
             -e TZ=Asia/Shanghai \\

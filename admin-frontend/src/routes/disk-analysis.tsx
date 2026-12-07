@@ -1,25 +1,39 @@
 import { Card } from "@astryxdesign/core/Card"
 import { Heading } from "@astryxdesign/core/Heading"
 import { swrFetcher } from "@/api/api"
-import { analyzeDiskDir, getDiskOverview, scanDiskLargeFiles } from "@/api/inspect"
+import {
+    analyzeDiskDir,
+    getDiskOverview,
+    getDiskScanCache,
+    scanDiskLargeFiles,
+} from "@/api/inspect"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { isServerOnline, sortServersOnlineFirst } from "@/lib/server-status"
 import { ModelServer } from "@/types"
-import { DiskDirAnalysis, DiskOverview, LargeFilesResult } from "@/types/inspect"
+import {
+    DiskDirAnalysis,
+    DiskOverview,
+    DiskScanCacheSummary,
+    LargeFilesResult,
+} from "@/types/inspect"
 import copy from "copy-to-clipboard"
 import {
     ArrowUp,
     ChevronRight,
+    Clock,
     Copy,
     Cpu,
+    Database,
     File as FileIcon,
     Folder,
     HardDrive,
     Link2,
     Loader2,
+    Play,
     Radar,
     RefreshCw,
+    RotateCw,
     Search,
 } from "lucide-react"
 import { DateTime } from "luxon"
@@ -41,6 +55,11 @@ function formatBytes(bytes: number): string {
 function formatModTime(epochSec: number): string {
     if (!epochSec || epochSec <= 0) return "-"
     return DateTime.fromSeconds(epochSec).toFormat("yyyy-MM-dd HH:mm")
+}
+
+function formatScannedAt(epochMs?: number): string {
+    if (!epochMs || epochMs <= 0) return "-"
+    return DateTime.fromMillis(epochMs).toFormat("yyyy-MM-dd HH:mm:ss")
 }
 
 function barColorClass(pct: number): string {
@@ -81,6 +100,10 @@ export default function DiskAnalysisPage() {
     const [loadingLarge, setLoadingLarge] = useState(false)
     const [largeSearch, setLargeSearch] = useState("")
 
+    const [scanHistory, setScanHistory] = useState<DiskScanCacheSummary[]>([])
+    const [totalCacheBytes, setTotalCacheBytes] = useState(0)
+    const [loadingCache, setLoadingCache] = useState(false)
+
     useEffect(() => {
         if (selectedServerId === 0 && sortedServers.length > 0) {
             const online = sortedServers.find((s) => isServerOnline(s)) ?? sortedServers[0]
@@ -105,7 +128,37 @@ export default function DiskAnalysisPage() {
         }
     }, [])
 
-    const loadDirAnalysis = useCallback(
+    const loadCachedScans = useCallback(async (sid: number, targetPath?: string) => {
+        if (!sid) return null
+        setLoadingCache(true)
+        try {
+            const res = await getDiskScanCache(sid, targetPath)
+            setScanHistory(res.history ?? [])
+            setTotalCacheBytes(res.totalCacheBytes ?? 0)
+            if (targetPath) {
+                setDirData(res.dirResult ?? null)
+                setLargeData(res.largeResult ?? null)
+            } else {
+                setDirData(res.dirResult ?? null)
+                setLargeData(res.largeResult ?? null)
+                if (res.dirResult?.path) {
+                    setCurrentPath(res.dirResult.path)
+                    setPathInput(res.dirResult.path)
+                } else if (res.largeResult?.path) {
+                    setCurrentPath(res.largeResult.path)
+                    setPathInput(res.largeResult.path)
+                }
+            }
+            return res
+        } catch {
+            // ignore missing cache errors silently
+            return null
+        } finally {
+            setLoadingCache(false)
+        }
+    }, [])
+
+    const runDirScan = useCallback(
         async (sid: number, targetPath: string, oneFS: boolean) => {
             if (!sid) return
             setLoadingDir(true)
@@ -114,6 +167,17 @@ export default function DiskAnalysisPage() {
                 setDirData(res)
                 setCurrentPath(res.path)
                 setPathInput(res.path)
+                toast.success("目录空间扫描完成", {
+                    description: `${res.path} (${formatBytes(res.totalBytes)})`,
+                })
+                // Refresh stored scan history metadata from DB
+                try {
+                    const cacheMeta = await getDiskScanCache(sid, res.path)
+                    setScanHistory(cacheMeta.history ?? [])
+                    setTotalCacheBytes(cacheMeta.totalCacheBytes ?? 0)
+                } catch {
+                    // ignore
+                }
             } catch (err) {
                 toast.error("目录空间分析失败", {
                     description: err instanceof Error ? err.message : String(err),
@@ -125,13 +189,23 @@ export default function DiskAnalysisPage() {
         [],
     )
 
-    const loadLargeFiles = useCallback(
+    const runLargeFilesScan = useCallback(
         async (sid: number, targetPath: string, minMB: number, lim: number, oneFS: boolean) => {
             if (!sid) return
             setLoadingLarge(true)
             try {
                 const res = await scanDiskLargeFiles(sid, targetPath, minMB, lim, oneFS)
                 setLargeData(res)
+                toast.success("大文件扫描完成", {
+                    description: `${res.path} · 命中 ${res.totalFound} 个文件`,
+                })
+                try {
+                    const cacheMeta = await getDiskScanCache(sid, res.path)
+                    setScanHistory(cacheMeta.history ?? [])
+                    setTotalCacheBytes(cacheMeta.totalCacheBytes ?? 0)
+                } catch {
+                    // ignore
+                }
             } catch (err) {
                 toast.error("大文件扫描失败", {
                     description: err instanceof Error ? err.message : String(err),
@@ -143,6 +217,8 @@ export default function DiskAnalysisPage() {
         [],
     )
 
+    // On server change: only run lightweight df overview + load cached scan results from DB.
+    // Never automatically trigger du/find!
     useEffect(() => {
         if (selectedServerId > 0) {
             const currentParam = Number(searchParams.get("serverId") || 0)
@@ -152,33 +228,41 @@ export default function DiskAnalysisPage() {
             setOverview(null)
             setDirData(null)
             setLargeData(null)
+            setScanHistory([])
+            setTotalCacheBytes(0)
             setCurrentPath("/")
             setPathInput("/")
             void loadOverview(selectedServerId)
-            void loadDirAnalysis(selectedServerId, "/", oneFileSystem)
+            void loadCachedScans(selectedServerId)
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedServerId])
 
-    const navigateToPath = (nextPath: string) => {
-        if (!selectedServerId) return
-        const normalized = nextPath.trim() || "/"
-        setCurrentPath(normalized)
-        setPathInput(normalized)
-        if (analysisTab === "dir") {
-            void loadDirAnalysis(selectedServerId, normalized, oneFileSystem)
-        } else {
-            void loadLargeFiles(selectedServerId, normalized, minSizeMB, limit, oneFileSystem)
-        }
-    }
+    // Navigating to a path updates path state and loads any stored cache for that path (no auto-scan).
+    const selectPathFromCache = useCallback(
+        (nextPath: string, switchTab?: "dir" | "large") => {
+            const normalized = nextPath.trim() || "/"
+            setCurrentPath(normalized)
+            setPathInput(normalized)
+            if (switchTab) {
+                setAnalysisTab(switchTab)
+            }
+            if (selectedServerId > 0) {
+                void loadCachedScans(selectedServerId, normalized)
+            }
+        },
+        [selectedServerId, loadCachedScans],
+    )
 
-    const handleSwitchAnalysisTab = (tab: "dir" | "large") => {
-        setAnalysisTab(tab)
+    const handleManualScanCurrent = () => {
         if (!selectedServerId) return
-        if (tab === "dir" && (!dirData || dirData.path !== currentPath)) {
-            void loadDirAnalysis(selectedServerId, currentPath, oneFileSystem)
-        } else if (tab === "large" && (!largeData || largeData.path !== currentPath)) {
-            void loadLargeFiles(selectedServerId, currentPath, minSizeMB, limit, oneFileSystem)
+        const target = pathInput.trim() || currentPath || "/"
+        setCurrentPath(target)
+        setPathInput(target)
+        if (analysisTab === "dir") {
+            void runDirScan(selectedServerId, target, oneFileSystem)
+        } else {
+            void runLargeFilesScan(selectedServerId, target, minSizeMB, limit, oneFileSystem)
         }
     }
 
@@ -211,11 +295,14 @@ export default function DiskAnalysisPage() {
         const q = largeSearch.trim().toLowerCase()
         if (!q) return list
         return list.filter(
-            (f) =>
-                f.path.toLowerCase().includes(q) ||
-                f.extension.toLowerCase().includes(q),
+            (f) => f.path.toLowerCase().includes(q) || f.extension.toLowerCase().includes(q),
         )
     }, [largeData, largeSearch])
+
+    const hasDirForCurrentPath = Boolean(dirData && dirData.path === currentPath)
+    const hasLargeForCurrentPath = Boolean(largeData && largeData.path === currentPath)
+    const activeHasCache = analysisTab === "dir" ? hasDirForCurrentPath : hasLargeForCurrentPath
+    const isScanningActive = analysisTab === "dir" ? loadingDir : loadingLarge
 
     return (
         <div className="flex flex-col gap-3 w-full">
@@ -246,27 +333,12 @@ export default function DiskAnalysisPage() {
                         variant="outline"
                         size="sm"
                         disabled={!selectedServerId || loadingOverview}
-                        onClick={() => {
-                            void loadOverview(selectedServerId)
-                            if (analysisTab === "dir") {
-                                void loadDirAnalysis(selectedServerId, currentPath, oneFileSystem)
-                            } else {
-                                void loadLargeFiles(
-                                    selectedServerId,
-                                    currentPath,
-                                    minSizeMB,
-                                    limit,
-                                    oneFileSystem,
-                                )
-                            }
-                        }}
+                        onClick={() => void loadOverview(selectedServerId)}
                     >
                         <RefreshCw
-                            className={`h-3.5 w-3.5 mr-1.5 ${
-                                loadingOverview || loadingDir || loadingLarge ? "animate-spin" : ""
-                            }`}
+                            className={`h-3.5 w-3.5 mr-1.5 ${loadingOverview ? "animate-spin" : ""}`}
                         />
-                        刷新全部
+                        刷新分区
                     </Button>
 
                     {selectedServerId > 0 && (
@@ -322,14 +394,17 @@ export default function DiskAnalysisPage() {
                         </div>
                     </Card>
                     <Card padding={3}>
-                        <div className="text-xs text-muted-foreground">当前分析目录</div>
-                        <div className="mt-1 text-base font-mono font-semibold truncate" title={currentPath}>
+                        <div className="text-xs text-muted-foreground">当前待分析目录</div>
+                        <div
+                            className="mt-1 text-base font-mono font-semibold truncate"
+                            title={currentPath}
+                        >
                             {currentPath}
                         </div>
                         <div className="mt-1 text-[11px] text-muted-foreground">
                             {dirData
-                                ? `目录统计 ${formatBytes(dirData.totalBytes)} · 耗时 ${dirData.durationMs}ms`
-                                : "选择下方挂载点或目录查看详情"}
+                                ? `已存记录 ${formatBytes(dirData.totalBytes)} · 扫描于 ${formatScannedAt(dirData.scannedAt)}`
+                                : "不会自动扫描，点击「开始扫描」触发"}
                         </div>
                     </Card>
                 </div>
@@ -340,7 +415,9 @@ export default function DiskAnalysisPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2 text-xs">
                     <div className="flex items-center gap-2 font-medium">
                         <span>磁盘分区与 Inode 使用情况</span>
-                        {loadingOverview && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+                        {loadingOverview && (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                        )}
                     </div>
                     <label className="flex items-center gap-1.5 text-muted-foreground cursor-pointer select-none">
                         <input
@@ -357,7 +434,7 @@ export default function DiskAnalysisPage() {
                             <tr>
                                 <th className="py-2 px-3">设备</th>
                                 <th className="py-2 px-3">类型</th>
-                                <th className="py-2 px-3">挂载点 (点击进入分析)</th>
+                                <th className="py-2 px-3">挂载点 (点击切换路径)</th>
                                 <th className="py-2 px-3 text-right">总容量</th>
                                 <th className="py-2 px-3 text-right">已用</th>
                                 <th className="py-2 px-3 text-right">可用</th>
@@ -369,10 +446,13 @@ export default function DiskAnalysisPage() {
                             {visiblePartitions.map((p) => (
                                 <tr
                                     key={`${p.device}-${p.mountPoint}`}
-                                    onClick={() => navigateToPath(p.mountPoint)}
+                                    onClick={() => selectPathFromCache(p.mountPoint)}
                                     className="border-b border-border/50 cursor-pointer hover:bg-muted/50"
                                 >
-                                    <td className="py-1.5 px-3 font-mono text-muted-foreground max-w-[160px] truncate" title={p.device}>
+                                    <td
+                                        className="py-1.5 px-3 font-mono text-muted-foreground max-w-[160px] truncate"
+                                        title={p.device}
+                                    >
                                         {p.device}
                                     </td>
                                     <td className="py-1.5 px-3 font-mono">{p.fsType || "-"}</td>
@@ -425,15 +505,21 @@ export default function DiskAnalysisPage() {
                 </div>
             </Card>
 
-            {/* Directory Path & Analysis Mode Toolbar */}
+            {/* Directory Path & Manual Scan Toolbar */}
             <Card padding={3}>
                 <div className="flex flex-col gap-2.5">
                     <div className="flex flex-wrap items-center gap-2">
                         <Button
                             size="sm"
                             variant="outline"
-                            disabled={!selectedServerId || currentPath === "/" || loadingDir || loadingLarge}
-                            onClick={() => navigateToPath(dirData?.parentPath || "/")}
+                            disabled={!selectedServerId || currentPath === "/" || isScanningActive}
+                            onClick={() => {
+                                const parent =
+                                    currentPath === "/"
+                                        ? "/"
+                                        : currentPath.split("/").slice(0, -1).join("/") || "/"
+                                selectPathFromCache(parent)
+                            }}
                         >
                             <ArrowUp className="h-3.5 w-3.5 mr-1" />
                             上级目录
@@ -448,16 +534,27 @@ export default function DiskAnalysisPage() {
                                 onKeyDown={(e) => {
                                     if (e.key === "Enter") {
                                         e.preventDefault()
-                                        navigateToPath(pathInput)
+                                        handleManualScanCurrent()
                                     }
                                 }}
                             />
                             <Button
                                 size="sm"
-                                disabled={!selectedServerId || loadingDir || loadingLarge}
-                                onClick={() => navigateToPath(pathInput)}
+                                disabled={!selectedServerId || isScanningActive}
+                                onClick={handleManualScanCurrent}
                             >
-                                分析路径
+                                {isScanningActive ? (
+                                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                ) : activeHasCache ? (
+                                    <RotateCw className="h-3.5 w-3.5 mr-1.5" />
+                                ) : (
+                                    <Play className="h-3.5 w-3.5 mr-1.5" />
+                                )}
+                                {isScanningActive
+                                    ? "正在扫描..."
+                                    : activeHasCache
+                                      ? "重新扫描"
+                                      : "开始扫描"}
                             </Button>
                         </div>
 
@@ -465,17 +562,7 @@ export default function DiskAnalysisPage() {
                             <input
                                 type="checkbox"
                                 checked={oneFileSystem}
-                                onChange={(e) => {
-                                    const next = e.target.checked
-                                    setOneFileSystem(next)
-                                    if (selectedServerId) {
-                                        if (analysisTab === "dir") {
-                                            void loadDirAnalysis(selectedServerId, currentPath, next)
-                                        } else {
-                                            void loadLargeFiles(selectedServerId, currentPath, minSizeMB, limit, next)
-                                        }
-                                    }
-                                }}
+                                onChange={(e) => setOneFileSystem(e.target.checked)}
                             />
                             仅限当前文件系统 (-x)
                         </label>
@@ -487,10 +574,12 @@ export default function DiskAnalysisPage() {
                             <span className="text-muted-foreground mr-1">当前位置:</span>
                             {breadcrumbs.map((b, idx) => (
                                 <span key={b.path} className="inline-flex items-center">
-                                    {idx > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground mx-0.5" />}
+                                    {idx > 0 && (
+                                        <ChevronRight className="h-3 w-3 text-muted-foreground mx-0.5" />
+                                    )}
                                     <button
                                         type="button"
-                                        onClick={() => navigateToPath(b.path)}
+                                        onClick={() => selectPathFromCache(b.path)}
                                         className="rounded px-1.5 py-0.5 font-mono hover:bg-muted text-foreground cursor-pointer"
                                     >
                                         {b.label}
@@ -505,7 +594,7 @@ export default function DiskAnalysisPage() {
                                 <button
                                     key={qp}
                                     type="button"
-                                    onClick={() => navigateToPath(qp)}
+                                    onClick={() => selectPathFromCache(qp)}
                                     className={`rounded-full border px-2 py-0.5 font-mono text-[11px] cursor-pointer ${
                                         currentPath === qp
                                             ? "border-primary bg-primary text-primary-foreground"
@@ -517,39 +606,85 @@ export default function DiskAnalysisPage() {
                             ))}
                         </div>
                     </div>
+
+                    {/* Persisted Scan History Bar */}
+                    {scanHistory.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 border-t pt-2 text-xs">
+                            <span className="inline-flex items-center gap-1 text-muted-foreground mr-1">
+                                <Database className="h-3.5 w-3.5" />
+                                已保存扫描记录 ({scanHistory.length} 条 · 占库 {formatBytes(totalCacheBytes)}):
+                            </span>
+                            {scanHistory.slice(0, 12).map((item) => {
+                                const tabForItem =
+                                    item.scanType === "large_files" ? "large" : "dir"
+                                const isActive =
+                                    currentPath === item.targetPath && analysisTab === tabForItem
+                                return (
+                                    <button
+                                        key={`${item.scanType}-${item.id}`}
+                                        type="button"
+                                        onClick={() => selectPathFromCache(item.targetPath, tabForItem)}
+                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] cursor-pointer ${
+                                            isActive
+                                                ? "border-primary bg-primary/10 text-primary font-medium"
+                                                : "border-border bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                        }`}
+                                        title={`扫描于 ${formatScannedAt(item.scannedAt)} · 耗时 ${item.durationMs}ms · 缓存 ${formatBytes(item.payloadSize)}`}
+                                    >
+                                        <span>
+                                            [{item.scanType === "large_files" ? "大文件" : "目录"}]
+                                        </span>
+                                        <span>{item.targetPath}</span>
+                                        <span className="opacity-75">
+                                            ({formatBytes(item.totalBytes)})
+                                        </span>
+                                    </button>
+                                )
+                            })}
+                        </div>
+                    )}
                 </div>
             </Card>
 
             {/* Sub-tabs: Directory Space Breakdown vs Large Files Scanner */}
-            <div className="flex items-center gap-1 border-b pb-2">
-                <button
-                    type="button"
-                    onClick={() => handleSwitchAnalysisTab("dir")}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                        analysisTab === "dir"
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted/50 text-muted-foreground hover:bg-muted"
-                    }`}
-                >
-                    目录空间占用
-                </button>
-                <button
-                    type="button"
-                    onClick={() => handleSwitchAnalysisTab("large")}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                        analysisTab === "large"
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted/50 text-muted-foreground hover:bg-muted"
-                    }`}
-                >
-                    大文件扫描
-                </button>
+            <div className="flex items-center justify-between gap-2 border-b pb-2">
+                <div className="flex items-center gap-1">
+                    <button
+                        type="button"
+                        onClick={() => setAnalysisTab("dir")}
+                        className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                            analysisTab === "dir"
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted/50 text-muted-foreground hover:bg-muted"
+                        }`}
+                    >
+                        目录空间占用
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setAnalysisTab("large")}
+                        className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                            analysisTab === "large"
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted/50 text-muted-foreground hover:bg-muted"
+                        }`}
+                    >
+                        大文件扫描
+                    </button>
+                </div>
+
+                {loadingCache && (
+                    <span className="inline-flex items-center text-xs text-muted-foreground">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                        正在加载历史扫描记录...
+                    </span>
+                )}
             </div>
 
             {analysisTab === "dir" ? (
                 <Card padding={0}>
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2 text-xs">
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
                             <span>
                                 目录总大小:{" "}
                                 <strong className="font-mono text-foreground">
@@ -563,125 +698,193 @@ export default function DiskAnalysisPage() {
                                 </strong>
                                 {dirData?.truncated && " (显示前 200 项)"}
                             </span>
+                            {dirData?.scannedAt && (
+                                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                    <Clock className="h-3 w-3" />
+                                    扫描时间: {formatScannedAt(dirData.scannedAt)}
+                                    {dirData.fromCache && (
+                                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
+                                            已存记录
+                                        </span>
+                                    )}
+                                </span>
+                            )}
                             {loadingDir && (
                                 <span className="inline-flex items-center text-muted-foreground">
                                     <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
-                                    正在统计目录大小...
+                                    正在扫描目录空间...
                                 </span>
                             )}
                         </div>
 
-                        <div className="relative w-56">
-                            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
-                            <Input
-                                className="h-7 pl-7 text-xs"
-                                placeholder="筛选文件名..."
-                                value={dirSearch}
-                                onChange={(e) => setDirSearch(e.target.value)}
-                            />
+                        <div className="flex items-center gap-2">
+                            <div className="relative w-52">
+                                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                <Input
+                                    className="h-7 pl-7 text-xs"
+                                    placeholder="筛选文件名..."
+                                    value={dirSearch}
+                                    onChange={(e) => setDirSearch(e.target.value)}
+                                />
+                            </div>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2.5 text-xs"
+                                disabled={!selectedServerId || loadingDir}
+                                onClick={() =>
+                                    void runDirScan(selectedServerId, currentPath, oneFileSystem)
+                                }
+                            >
+                                {loadingDir ? (
+                                    <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                                ) : (
+                                    <RotateCw className="h-3 w-3 mr-1" />
+                                )}
+                                {dirData ? "重新扫描" : "开始扫描"}
+                            </Button>
                         </div>
                     </div>
 
-                    <div className="overflow-x-auto max-h-[440px] overflow-y-auto">
-                        <table className="w-full text-xs border-collapse min-w-[720px]">
-                            <thead className="sticky top-0 bg-muted/90 backdrop-blur border-b text-left text-muted-foreground">
-                                <tr>
-                                    <th className="py-2 px-3">名称</th>
-                                    <th className="py-2 px-3 w-20">类型</th>
-                                    <th className="py-2 px-3 text-right w-28">占用大小</th>
-                                    <th className="py-2 px-3 w-48">占当前目录比例</th>
-                                    <th className="py-2 px-3 w-20">权限</th>
-                                    <th className="py-2 px-3 w-36">修改时间</th>
-                                    <th className="py-2 px-3 text-right w-20">操作</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filteredDirEntries.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={7} className="py-10 text-center text-muted-foreground">
-                                            {loadingDir ? "正在扫描目录空间..." : "当前目录为空或无匹配项"}
-                                        </td>
-                                    </tr>
+                    {!dirData ? (
+                        <div className="flex flex-col items-center justify-center gap-2.5 py-12 px-6 text-center text-xs text-muted-foreground">
+                            <Folder className="h-8 w-8 opacity-40" />
+                            <p className="text-sm font-medium text-foreground">
+                                {loadingDir
+                                    ? `正在统计目录 ${currentPath} 空间占用...`
+                                    : `目录 ${currentPath} 暂无已保存的扫描记录`}
+                            </p>
+                            <p className="max-w-md">
+                                为避免进入页面时对服务器产生高磁盘 I/O，目录分析仅在手动点击后执行，扫描结果将自动保存供随时查看。
+                            </p>
+                            <Button
+                                size="sm"
+                                disabled={!selectedServerId || loadingDir}
+                                onClick={() =>
+                                    void runDirScan(selectedServerId, currentPath, oneFileSystem)
+                                }
+                            >
+                                {loadingDir ? (
+                                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
                                 ) : (
-                                    filteredDirEntries.map((entry) => {
-                                        const isDir = entry.type === "dir"
-                                        return (
-                                            <tr
-                                                key={entry.path}
-                                                onClick={() => {
-                                                    if (isDir) navigateToPath(entry.path)
-                                                }}
-                                                className={`border-b border-border/50 ${
-                                                    isDir ? "cursor-pointer hover:bg-muted/50" : "hover:bg-muted/30"
-                                                }`}
-                                            >
-                                                <td className="py-1.5 px-3">
-                                                    <div className="flex items-center gap-2">
-                                                        {isDir ? (
-                                                            <Folder className="h-4 w-4 text-amber-500 shrink-0" />
-                                                        ) : entry.type === "link" ? (
-                                                            <Link2 className="h-4 w-4 text-blue-500 shrink-0" />
-                                                        ) : (
-                                                            <FileIcon className="h-4 w-4 text-muted-foreground shrink-0" />
-                                                        )}
-                                                        <span
-                                                            className={`font-mono truncate max-w-[280px] ${
-                                                                isDir ? "font-medium text-primary" : "text-foreground"
-                                                            }`}
-                                                            title={entry.path}
-                                                        >
-                                                            {entry.name}
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td className="py-1.5 px-3 text-muted-foreground">
-                                                    {entry.type}
-                                                </td>
-                                                <td className="py-1.5 px-3 text-right font-mono font-medium tabular-nums">
-                                                    {formatBytes(entry.sizeBytes)}
-                                                </td>
-                                                <td className="py-1.5 px-3">
-                                                    <div className="flex items-center gap-2">
-                                                        <div className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden">
-                                                            <div
-                                                                className="h-full bg-primary"
-                                                                style={{ width: `${Math.min(100, entry.percent)}%` }}
-                                                            />
-                                                        </div>
-                                                        <span className="font-mono w-12 text-right tabular-nums">
-                                                            {entry.percent.toFixed(1)}%
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td className="py-1.5 px-3 font-mono text-muted-foreground">
-                                                    {entry.mode || "-"}
-                                                </td>
-                                                <td className="py-1.5 px-3 font-mono text-muted-foreground">
-                                                    {formatModTime(entry.modTime)}
-                                                </td>
-                                                <td
-                                                    className="py-1.5 px-3 text-right"
-                                                    onClick={(e) => e.stopPropagation()}
-                                                >
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        className="h-6 px-2 text-xs"
-                                                        onClick={() => {
-                                                            copy(entry.path)
-                                                            toast.success("已复制路径", { description: entry.path })
-                                                        }}
-                                                    >
-                                                        <Copy className="h-3 w-3" />
-                                                    </Button>
-                                                </td>
-                                            </tr>
-                                        )
-                                    })
+                                    <Play className="h-3.5 w-3.5 mr-1.5" />
                                 )}
-                            </tbody>
-                        </table>
-                    </div>
+                                开始扫描目录 ({currentPath})
+                            </Button>
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto max-h-[440px] overflow-y-auto">
+                            <table className="w-full text-xs border-collapse min-w-[720px]">
+                                <thead className="sticky top-0 bg-muted/90 backdrop-blur border-b text-left text-muted-foreground">
+                                    <tr>
+                                        <th className="py-2 px-3">名称</th>
+                                        <th className="py-2 px-3 w-20">类型</th>
+                                        <th className="py-2 px-3 text-right w-28">占用大小</th>
+                                        <th className="py-2 px-3 w-48">占当前目录比例</th>
+                                        <th className="py-2 px-3 w-20">权限</th>
+                                        <th className="py-2 px-3 w-36">修改时间</th>
+                                        <th className="py-2 px-3 text-right w-20">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filteredDirEntries.length === 0 ? (
+                                        <tr>
+                                            <td
+                                                colSpan={7}
+                                                className="py-10 text-center text-muted-foreground"
+                                            >
+                                                当前目录为空或无匹配项
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        filteredDirEntries.map((entry) => {
+                                            const isDir = entry.type === "dir"
+                                            return (
+                                                <tr
+                                                    key={entry.path}
+                                                    onClick={() => {
+                                                        if (isDir) selectPathFromCache(entry.path)
+                                                    }}
+                                                    className={`border-b border-border/50 ${
+                                                        isDir
+                                                            ? "cursor-pointer hover:bg-muted/50"
+                                                            : "hover:bg-muted/30"
+                                                    }`}
+                                                >
+                                                    <td className="py-1.5 px-3">
+                                                        <div className="flex items-center gap-2">
+                                                            {isDir ? (
+                                                                <Folder className="h-4 w-4 text-amber-500 shrink-0" />
+                                                            ) : entry.type === "link" ? (
+                                                                <Link2 className="h-4 w-4 text-blue-500 shrink-0" />
+                                                            ) : (
+                                                                <FileIcon className="h-4 w-4 text-muted-foreground shrink-0" />
+                                                            )}
+                                                            <span
+                                                                className={`font-mono truncate max-w-[280px] ${
+                                                                    isDir
+                                                                        ? "font-medium text-primary"
+                                                                        : "text-foreground"
+                                                                }`}
+                                                                title={entry.path}
+                                                            >
+                                                                {entry.name}
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-1.5 px-3 text-muted-foreground">
+                                                        {entry.type}
+                                                    </td>
+                                                    <td className="py-1.5 px-3 text-right font-mono font-medium tabular-nums">
+                                                        {formatBytes(entry.sizeBytes)}
+                                                    </td>
+                                                    <td className="py-1.5 px-3">
+                                                        <div className="flex items-center gap-2">
+                                                            <div className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden">
+                                                                <div
+                                                                    className="h-full bg-primary"
+                                                                    style={{
+                                                                        width: `${Math.min(100, entry.percent)}%`,
+                                                                    }}
+                                                                />
+                                                            </div>
+                                                            <span className="font-mono w-12 text-right tabular-nums">
+                                                                {entry.percent.toFixed(1)}%
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-1.5 px-3 font-mono text-muted-foreground">
+                                                        {entry.mode || "-"}
+                                                    </td>
+                                                    <td className="py-1.5 px-3 font-mono text-muted-foreground">
+                                                        {formatModTime(entry.modTime)}
+                                                    </td>
+                                                    <td
+                                                        className="py-1.5 px-3 text-right"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            className="h-6 px-2 text-xs"
+                                                            onClick={() => {
+                                                                copy(entry.path)
+                                                                toast.success("已复制路径", {
+                                                                    description: entry.path,
+                                                                })
+                                                            }}
+                                                        >
+                                                            <Copy className="h-3 w-3" />
+                                                        </Button>
+                                                    </td>
+                                                </tr>
+                                            )
+                                        })
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
                 </Card>
             ) : (
                 <div className="flex flex-col gap-3">
@@ -719,7 +922,7 @@ export default function DiskAnalysisPage() {
                                     size="sm"
                                     disabled={!selectedServerId || loadingLarge}
                                     onClick={() =>
-                                        void loadLargeFiles(
+                                        void runLargeFilesScan(
                                             selectedServerId,
                                             currentPath,
                                             minSizeMB,
@@ -730,21 +933,38 @@ export default function DiskAnalysisPage() {
                                 >
                                     {loadingLarge ? (
                                         <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                    ) : largeData ? (
+                                        <RotateCw className="h-3.5 w-3.5 mr-1.5" />
                                     ) : (
-                                        <Search className="h-3.5 w-3.5 mr-1.5" />
+                                        <Play className="h-3.5 w-3.5 mr-1.5" />
                                     )}
-                                    开始扫描
+                                    {loadingLarge
+                                        ? "正在扫描..."
+                                        : largeData
+                                          ? "重新扫描"
+                                          : "开始扫描大文件"}
                                 </Button>
                             </div>
 
                             {largeData && (
-                                <div className="text-muted-foreground">
-                                    命中 <strong className="font-mono text-foreground">{largeData.totalFound}</strong>{" "}
-                                    个文件 · 合计{" "}
-                                    <strong className="font-mono text-foreground">
-                                        {formatBytes(largeData.totalBytes)}
-                                    </strong>{" "}
-                                    · 耗时 {largeData.durationMs}ms
+                                <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                                    <span>
+                                        路径 <strong className="font-mono text-foreground">{largeData.path}</strong> · 命中{" "}
+                                        <strong className="font-mono text-foreground">
+                                            {largeData.totalFound}
+                                        </strong>{" "}
+                                        个文件 · 合计{" "}
+                                        <strong className="font-mono text-foreground">
+                                            {formatBytes(largeData.totalBytes)}
+                                        </strong>{" "}
+                                        · 耗时 {largeData.durationMs}ms
+                                    </span>
+                                    {largeData.scannedAt && (
+                                        <span className="inline-flex items-center gap-1">
+                                            <Clock className="h-3 w-3" />
+                                            {formatScannedAt(largeData.scannedAt)}
+                                        </span>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -772,7 +992,9 @@ export default function DiskAnalysisPage() {
 
                     <Card padding={0}>
                         <div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2 text-xs">
-                            <span className="font-medium">大文件列表 ({filteredLargeFiles.length})</span>
+                            <span className="font-medium">
+                                大文件列表 ({filteredLargeFiles.length})
+                            </span>
                             <div className="relative w-56">
                                 <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
                                 <Input
@@ -799,19 +1021,30 @@ export default function DiskAnalysisPage() {
                                 <tbody>
                                     {filteredLargeFiles.length === 0 ? (
                                         <tr>
-                                            <td colSpan={6} className="py-10 text-center text-muted-foreground">
+                                            <td
+                                                colSpan={6}
+                                                className="py-10 text-center text-muted-foreground"
+                                            >
                                                 {loadingLarge
                                                     ? "正在扫描大文件..."
-                                                    : "未找到符合条件的大文件，可调低最小阈值后重试"}
+                                                    : largeData
+                                                      ? "未找到符合条件的大文件，可调低最小阈值后点击「重新扫描」"
+                                                      : "暂无已保存的大文件扫描记录，请点击上方「开始扫描大文件」"}
                                             </td>
                                         </tr>
                                     ) : (
                                         filteredLargeFiles.map((f, idx) => (
-                                            <tr key={f.path} className="border-b border-border/50 hover:bg-muted/40">
+                                            <tr
+                                                key={f.path}
+                                                className="border-b border-border/50 hover:bg-muted/40"
+                                            >
                                                 <td className="py-1.5 px-3 font-mono text-muted-foreground">
                                                     {idx + 1}
                                                 </td>
-                                                <td className="py-1.5 px-3 font-mono break-all" title={f.path}>
+                                                <td
+                                                    className="py-1.5 px-3 font-mono break-all"
+                                                    title={f.path}
+                                                >
                                                     {f.path}
                                                 </td>
                                                 <td className="py-1.5 px-3 font-mono text-muted-foreground">
@@ -830,7 +1063,9 @@ export default function DiskAnalysisPage() {
                                                         className="h-6 px-2 text-xs"
                                                         onClick={() => {
                                                             copy(f.path)
-                                                            toast.success("已复制文件路径", { description: f.path })
+                                                            toast.success("已复制文件路径", {
+                                                                description: f.path,
+                                                            })
                                                         }}
                                                     >
                                                         <Copy className="h-3 w-3" />

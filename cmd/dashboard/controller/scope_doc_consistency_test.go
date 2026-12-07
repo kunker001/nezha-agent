@@ -65,6 +65,7 @@ func canonicalRoutes() []scopedRoute {
 		{"GET", "/api/v1/inspect/disk/{id}/overview", "nezha:server:exec"},
 		{"GET", "/api/v1/inspect/disk/{id}/dir", "nezha:server:exec"},
 		{"GET", "/api/v1/inspect/disk/{id}/large-files", "nezha:server:exec"},
+		{"GET", "/api/v1/inspect/disk/{id}/cache", "nezha:server:exec"},
 		{"GET", "/api/v1/inspect/resource/{id}", "nezha:server:exec"},
 		{"POST", "/api/v1/file", "nezha:server:read+write+delete"},
 		{"GET", "/api/v1/ws/file/{id}", "nezha:server:read+write+delete"},

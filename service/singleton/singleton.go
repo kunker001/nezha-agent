@@ -110,7 +110,7 @@ func InitDBFromPath(path string) error {
 		model.PortForward{}, model.ServerConnectivityLog{},
 		model.AIModel{}, model.AIConversation{}, model.AIMessage{}, model.AIToolApproval{}, model.RejectedAgentDevice{},
 		model.DeployScript{}, model.DeployTemplate{}, model.DeployTemplateTarget{},
-		model.DeployRelease{}, model.DeployReleaseTarget{})
+		model.DeployRelease{}, model.DeployReleaseTarget{}, model.DiskScanCache{})
 	if err != nil {
 		return err
 	}

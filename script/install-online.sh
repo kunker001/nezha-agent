@@ -1,13 +1,13 @@
 #!/bin/sh
 set -eu
 
-# Online One-Click Installer for kunker001/nezha-agent (Linux amd64 / arm64 / armv7)
+# Online One-Click Installer for kunker001/nezha-agent-dashboard (Linux amd64 / arm64 / armv7)
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/kunker001/nezha-agent/main/script/install-online.sh | sudo sh
-#   curl -fsSL https://raw.githubusercontent.com/kunker001/nezha-agent/main/script/install-online.sh | sudo env NZ_LISTEN_PORT=8009 sh
-#   curl -fsSL https://raw.githubusercontent.com/kunker001/nezha-agent/main/script/install-online.sh | sudo sh -s -- --uninstall
+#   curl -fsSL https://raw.githubusercontent.com/kunker001/nezha-agent-dashboard/main/script/install-online.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/kunker001/nezha-agent-dashboard/main/script/install-online.sh | sudo env NZ_LISTEN_PORT=8009 sh
+#   curl -fsSL https://raw.githubusercontent.com/kunker001/nezha-agent-dashboard/main/script/install-online.sh | sudo sh -s -- --uninstall
 
-REPO="${NEZHA_REPO:-kunker001/nezha-agent}"
+REPO="${NEZHA_REPO:-kunker001/nezha-agent-dashboard}"
 VERSION="${VERSION:-latest}"
 GITHUB_URL="${GITHUB_URL:-https://github.com}"
 INSTALL_DIR="${NEZHA_INSTALL_DIR:-/opt/nezha-dashboard}"

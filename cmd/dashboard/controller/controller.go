@@ -180,6 +180,7 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.GET("/inspect/disk/:id/overview", restScopeMiddleware(model.ScopeServerExec), commonHandler(getDiskOverview))
 	auth.GET("/inspect/disk/:id/dir", restScopeMiddleware(model.ScopeServerExec), commonHandler(analyzeDiskDir))
 	auth.GET("/inspect/disk/:id/large-files", restScopeMiddleware(model.ScopeServerExec), commonHandler(scanDiskLargeFiles))
+	auth.GET("/inspect/disk/:id/cache", restScopeMiddleware(model.ScopeServerExec), commonHandler(getDiskScanCache))
 	auth.GET("/inspect/resource/:id", restScopeMiddleware(model.ScopeServerExec), commonHandler(getResourceSnapshot))
 	auth.POST("/file", restScopeAllOf(model.ScopeServerRead, model.ScopeServerWrite, model.ScopeServerDelete), commonHandler(createFM))
 	auth.GET("/ws/file/:id", restScopeAllOf(model.ScopeServerRead, model.ScopeServerWrite, model.ScopeServerDelete), commonHandler(fmStream))

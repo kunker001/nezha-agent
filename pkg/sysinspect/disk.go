@@ -59,6 +59,8 @@ type DiskDirAnalysis struct {
 	Entries    []DiskDirEntry `json:"entries"`
 	Truncated  bool           `json:"truncated"`
 	DurationMs int64          `json:"durationMs"`
+	ScannedAt  int64          `json:"scannedAt,omitempty"`
+	FromCache  bool           `json:"fromCache,omitempty"`
 }
 
 // LargeFileEntry represents a single large file found during scanning.
@@ -88,6 +90,8 @@ type LargeFilesResult struct {
 	Files       []LargeFileEntry `json:"files"`
 	ByExtension []FileExtStat    `json:"byExtension"`
 	DurationMs  int64            `json:"durationMs"`
+	ScannedAt   int64            `json:"scannedAt,omitempty"`
+	FromCache   bool             `json:"fromCache,omitempty"`
 }
 
 // DiskOverviewScript gathers filesystem and inode usage via POSIX df.

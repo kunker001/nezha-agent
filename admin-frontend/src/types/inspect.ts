@@ -43,6 +43,8 @@ export interface DiskDirAnalysis {
     entries: DiskDirEntry[]
     truncated: boolean
     durationMs: number
+    scannedAt?: number
+    fromCache?: boolean
 }
 
 export interface LargeFileEntry {
@@ -69,6 +71,30 @@ export interface LargeFilesResult {
     files: LargeFileEntry[]
     byExtension: FileExtStat[]
     durationMs: number
+    scannedAt?: number
+    fromCache?: boolean
+}
+
+export interface DiskScanCacheSummary {
+    id: number
+    scanType: "dir" | "large_files"
+    targetPath: string
+    oneFileSystem: boolean
+    minSizeMB?: number
+    limitCount?: number
+    totalBytes: number
+    itemCount: number
+    durationMs: number
+    payloadSize: number
+    scannedAt: number
+}
+
+export interface DiskScanCacheResponse {
+    serverId: number
+    dirResult?: DiskDirAnalysis | null
+    largeResult?: LargeFilesResult | null
+    history: DiskScanCacheSummary[]
+    totalCacheBytes: number
 }
 
 export interface CPUCoreStat {

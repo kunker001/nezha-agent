@@ -1,6 +1,7 @@
 import {
     DiskDirAnalysis,
     DiskOverview,
+    DiskScanCacheResponse,
     LargeFilesResult,
     ResourceSnapshot,
 } from "@/types/inspect"
@@ -37,6 +38,14 @@ export const scanDiskLargeFiles = (
     return fetcher<LargeFilesResult>(
         FetcherMethod.GET,
         `/api/v1/inspect/disk/${serverId}/large-files?${params.toString()}`,
+    )
+}
+
+export const getDiskScanCache = (serverId: number, path?: string) => {
+    const q = path ? `?${new URLSearchParams({ path }).toString()}` : ""
+    return fetcher<DiskScanCacheResponse>(
+        FetcherMethod.GET,
+        `/api/v1/inspect/disk/${serverId}/cache${q}`,
     )
 }
 

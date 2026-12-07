@@ -1,7 +1,7 @@
 services:
-  nezha-agent:
-    image: ghcr.io/kunker001/nezha-agent:latest
-    container_name: nezha-agent
+  nezha-dashboard:
+    image: ghcr.io/kunker001/nezha-agent-dashboard:latest
+    container_name: nezha-dashboard
     restart: unless-stopped
     network_mode: host
     environment:
