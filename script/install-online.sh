@@ -54,7 +54,7 @@ case "$MACH" in
         ;;
 esac
 
-PKG_FILE="nezha-agent-linux-${ARCH}.tar.gz"
+PKG_FILE="nezha-dashboard-linux-${ARCH}.tar.gz"
 if [ "$VERSION" = "latest" ]; then
     DOWNLOAD_URL="${GITHUB_URL}/${REPO}/releases/latest/download/${PKG_FILE}"
 else

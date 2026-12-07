@@ -170,12 +170,12 @@ jobs:
       - name: Upload Linux one-click installer (${{ matrix.arch }})
         uses: actions/upload-artifact@v7
         with:
-          name: nezha-agent-linux-${{ matrix.arch }}
+          name: nezha-dashboard-linux-${{ matrix.arch }}
           path: |
-            dist/packages/nezha-agent-linux-${{ matrix.arch }}.tar.gz
-            dist/packages/nezha-agent-linux-${{ matrix.arch }}.tar.gz.sha256
-            dist/packages/nezha-agent-linux-${{ matrix.arch }}-installer.run
-            dist/packages/nezha-agent-linux-${{ matrix.arch }}-installer.run.sha256
+            dist/packages/nezha-dashboard-linux-${{ matrix.arch }}.tar.gz
+            dist/packages/nezha-dashboard-linux-${{ matrix.arch }}.tar.gz.sha256
+            dist/packages/nezha-dashboard-linux-${{ matrix.arch }}-installer.run
+            dist/packages/nezha-dashboard-linux-${{ matrix.arch }}-installer.run.sha256
           retention-days: 30
 
   docker:
@@ -298,7 +298,7 @@ jobs:
       - name: Download Linux installer packages
         uses: actions/download-artifact@v8
         with:
-          pattern: nezha-agent-linux-*
+          pattern: nezha-dashboard-linux-*
           merge-multiple: true
           path: ./release-assets
 
@@ -353,22 +353,22 @@ jobs:
           ### 方式二：单文件自解压二进制安装包（离线一键安装）
           \`\`\`bash
           # Linux x86_64 (amd64)
-          chmod +x nezha-agent-linux-amd64-installer.run
-          sudo ./nezha-agent-linux-amd64-installer.run
+          chmod +x nezha-dashboard-linux-amd64-installer.run
+          sudo ./nezha-dashboard-linux-amd64-installer.run
 
           # Linux ARM64 (aarch64)
-          chmod +x nezha-agent-linux-arm64-installer.run
-          sudo ./nezha-agent-linux-arm64-installer.run
+          chmod +x nezha-dashboard-linux-arm64-installer.run
+          sudo ./nezha-dashboard-linux-arm64-installer.run
 
           # Linux ARMv7 (armhf)
-          chmod +x nezha-agent-linux-armv7-installer.run
-          sudo ./nezha-agent-linux-armv7-installer.run
+          chmod +x nezha-dashboard-linux-armv7-installer.run
+          sudo ./nezha-dashboard-linux-armv7-installer.run
           \`\`\`
 
           ### 方式三：压缩包解压一键安装
           \`\`\`bash
-          tar -xzf nezha-agent-linux-amd64.tar.gz
-          cd nezha-agent-linux-amd64
+          tar -xzf nezha-dashboard-linux-amd64.tar.gz
+          cd nezha-dashboard-linux-amd64
           sudo ./install.sh
           \`\`\`
 

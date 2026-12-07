@@ -46,7 +46,7 @@ if [ ! -f "$BINARY_PATH" ]; then
 fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_NAME="nezha-agent-linux-${ARCH}"
+PKG_NAME="nezha-dashboard-linux-${ARCH}"
 STAGE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/nezha-pkg.XXXXXX")"
 trap 'rm -rf "$STAGE_ROOT"' EXIT
 STAGE_DIR="${STAGE_ROOT}/${PKG_NAME}"
@@ -101,12 +101,12 @@ cat > "${RUN_INSTALLER}" <<'EOF_HEADER'
 #!/bin/sh
 set -eu
 
-# Nezha Agent Dashboard Self-Extracting One-Click Binary Installer
+# Nezha Dashboard Self-Extracting One-Click Binary Installer
 # Usage:
-#   sudo ./nezha-agent-linux-<arch>-installer.run
-#   sudo NZ_LISTEN_PORT=8009 ./nezha-agent-linux-<arch>-installer.run
-#   ./nezha-agent-linux-<arch>-installer.run --extract-only ./nezha-dir
-#   sudo ./nezha-agent-linux-<arch>-installer.run --uninstall
+#   sudo ./nezha-dashboard-linux-<arch>-installer.run
+#   sudo NZ_LISTEN_PORT=8009 ./nezha-dashboard-linux-<arch>-installer.run
+#   ./nezha-dashboard-linux-<arch>-installer.run --extract-only ./nezha-dir
+#   sudo ./nezha-dashboard-linux-<arch>-installer.run --uninstall
 
 EXTRACT_ONLY=""
 if [ "${1:-}" = "--extract-only" ]; then
