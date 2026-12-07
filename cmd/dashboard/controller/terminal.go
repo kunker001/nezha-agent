@@ -149,7 +149,7 @@ func terminalStream(c *gin.Context) (any, error) {
 				break
 			}
 			if n > 0 {
-				if err := session.ForwardUserInput(buf[:n]); err != nil {
+				if err := session.ForwardUserInput(c.Request.Context(), buf[:n]); err != nil {
 					break
 				}
 			}

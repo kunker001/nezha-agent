@@ -447,5 +447,12 @@
     "AIQuickDocker": "Docker status",
     "AIQuickDockerDesc": "Check Docker containers and recent exit logs",
     "AIQuickNetwork": "Network check",
-    "AIQuickNetworkDesc": "Diagnose routes, DNS, and connectivity"
+    "AIQuickNetworkDesc": "Diagnose routes, DNS, and connectivity",
+    "Session": "Session",
+    "Current": "Current",
+    "CreatedTime": "Created",
+    "NoData": "No data",
+    "OnlineSessionsDesc": "Inspect, switch to, or close active online terminal sessions.",
+    "SessionCompleted": "Session completed",
+    "SessionCompletedDesc": "The terminal session has ended. You may close this window or start a new session."
 }

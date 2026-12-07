@@ -1,6 +1,9 @@
 package controller
 
 import (
+	"bytes"
+	"context"
+	"io"
 	"testing"
 	"time"
 
@@ -70,4 +73,47 @@ func TestTerminalSessionManagerLifecycle(t *testing.T) {
 	session1.Close()
 	assert.True(t, session1.closed)
 	assert.Nil(t, mgr.Get("stream-1"))
+}
+
+type mockAgentIO struct {
+	pr *io.PipeReader
+	pw *io.PipeWriter
+	written bytes.Buffer
+}
+
+func (m *mockAgentIO) Read(p []byte) (int, error)  { return m.pr.Read(p) }
+func (m *mockAgentIO) Write(p []byte) (int, error) { return m.written.Write(p) }
+func (m *mockAgentIO) Close() error                { _ = m.pw.Close(); return m.pr.Close() }
+
+func TestTerminalSessionForwardUserInputWaitsForAgent(t *testing.T) {
+	mgr := &terminalSessionManager{sessions: make(map[string]*TerminalSession)}
+	session := &TerminalSession{
+		ID:         "stream-wait",
+		ServerID:   10,
+		ServerName: "server-10",
+		UserID:     1,
+		CreatedAt:  time.Now(),
+		LastActive: time.Now(),
+		agentReady: make(chan struct{}),
+		buffer:     newTerminalRollingBuffer(terminalBufferSize),
+		manager:    mgr,
+	}
+	mgr.sessions[session.ID] = session
+
+	pr, pw := io.Pipe()
+	agent := &mockAgentIO{pr: pr, pw: pw}
+	defer session.Close()
+
+	errCh := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		errCh <- session.ForwardUserInput(ctx, []byte("ls\n"))
+	}()
+
+	time.Sleep(30 * time.Millisecond)
+	go session.startAgentPump(agent)
+
+	require.NoError(t, <-errCh)
+	assert.Equal(t, "ls\n", agent.written.String())
 }

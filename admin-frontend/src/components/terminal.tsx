@@ -135,7 +135,9 @@ export const XtermComponent = forwardRef<HTMLDivElement, XtermProps & JSX.Intrin
                 msg.set(prefix)
                 msg.set(resizeMessage, prefix.length)
 
-                wsRef.current?.send(msg)
+                if (wsRef.current?.readyState === WebSocket.OPEN) {
+                    wsRef.current.send(msg)
+                }
             }
         }, [fitAddon])
 

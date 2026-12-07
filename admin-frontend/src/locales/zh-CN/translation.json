@@ -445,5 +445,12 @@
     "AIQuickDocker": "容器状态",
     "AIQuickDockerDesc": "查看 Docker 容器运行与异常日志",
     "AIQuickNetwork": "网络诊断",
-    "AIQuickNetworkDesc": "排查路由、DNS 与外部连通性"
+    "AIQuickNetworkDesc": "排查路由、DNS 与外部连通性",
+    "Session": "会话",
+    "Current": "当前",
+    "CreatedTime": "创建时间",
+    "NoData": "暂无数据",
+    "OnlineSessionsDesc": "查看、切换或关闭当前活跃的在线终端会话。",
+    "SessionCompleted": "会话已结束",
+    "SessionCompletedDesc": "终端连接已断开，你可以关闭此窗口或新建会话。"
 }

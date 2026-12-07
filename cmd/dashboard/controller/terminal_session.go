@@ -63,13 +63,23 @@ type TerminalSession struct {
 	LastActive  time.Time
 	IsConnected bool
 
-	mu        sync.Mutex
-	agentIo   io.ReadWriteCloser
-	userConn  *websocketx.Conn
-	buffer    *terminalRollingBuffer
-	idleTimer *time.Timer
-	closed    bool
-	manager   *terminalSessionManager
+	mu             sync.Mutex
+	agentIo        io.ReadWriteCloser
+	agentReady     chan struct{}
+	agentReadyOnce sync.Once
+	userConn       *websocketx.Conn
+	buffer         *terminalRollingBuffer
+	idleTimer      *time.Timer
+	closed         bool
+	manager        *terminalSessionManager
+}
+
+func (s *TerminalSession) markAgentReady() {
+	s.agentReadyOnce.Do(func() {
+		if s.agentReady != nil {
+			close(s.agentReady)
+		}
+	})
 }
 
 type terminalSessionManager struct {
@@ -166,6 +176,7 @@ func (m *terminalSessionManager) CreateSession(server *model.Server, userID uint
 		UserID:     userID,
 		CreatedAt:  time.Now(),
 		LastActive: time.Now(),
+		agentReady: make(chan struct{}),
 		buffer:     newTerminalRollingBuffer(terminalBufferSize),
 		manager:    m,
 	}
@@ -214,6 +225,7 @@ func (s *TerminalSession) startAgentPump(agentIo io.ReadWriteCloser) {
 	s.agentIo = agentIo
 	s.LastActive = time.Now()
 	s.mu.Unlock()
+	s.markAgentReady()
 
 	buf := make([]byte, 32768)
 	for {
@@ -281,12 +293,28 @@ func (s *TerminalSession) DetachUser(conn *websocketx.Conn) {
 	}
 }
 
-func (s *TerminalSession) ForwardUserInput(data []byte) error {
+func (s *TerminalSession) ForwardUserInput(ctx context.Context, data []byte) error {
 	s.mu.Lock()
 	s.LastActive = time.Now()
 	agentIo := s.agentIo
 	closed := s.closed
+	readyCh := s.agentReady
 	s.mu.Unlock()
+
+	if closed {
+		return io.EOF
+	}
+	if agentIo == nil && readyCh != nil {
+		select {
+		case <-readyCh:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		s.mu.Lock()
+		agentIo = s.agentIo
+		closed = s.closed
+		s.mu.Unlock()
+	}
 
 	if closed || agentIo == nil {
 		return io.EOF
@@ -315,6 +343,7 @@ func (s *TerminalSession) Close() {
 	s.userConn = nil
 	s.IsConnected = false
 	s.mu.Unlock()
+	s.markAgentReady()
 
 	if agentIo != nil {
 		_ = agentIo.Close()
