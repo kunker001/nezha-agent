@@ -487,6 +487,7 @@ func requireCaptureServerAccess(c *gin.Context, serverID uint64) (*model.Server,
 }
 
 func execCaptureCommand(ctx context.Context, serverID uint64, script string, timeoutSec uint32) (*model.ExecResult, error) {
+	script = strings.ReplaceAll(script, "\r\n", "\n")
 	req := model.ExecRequest{
 		Cmd:            "sh",
 		Args:           []string{"-c", script},
@@ -652,7 +653,8 @@ func startCapture(c *gin.Context) (*startCaptureResponse, error) {
 	}
 
 	uid := getUid(c)
-	if globalCaptureSessions.activeCountForUser(uid) >= captureMaxActivePerUser {
+	activeCount := globalCaptureSessions.activeCountForUser(uid) + globalMultiCaptureSessions.activeCountForUser(uid)
+	if activeCount >= captureMaxActivePerUser {
 		return nil, fmt.Errorf("maximum %d concurrent capture sessions reached", captureMaxActivePerUser)
 	}
 

@@ -38,7 +38,7 @@ import { joinIP } from "@/lib/utils"
 import { ModelPortForward, ModelServerTaskResponse, ModelServer as Server } from "@/types"
 import { ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table"
 import copy from "copy-to-clipboard"
-import { ArrowLeftRight, Copy, Radar, Search, StickyNote, X } from "lucide-react"
+import { ArrowLeftRight, Copy, Cpu, HardDrive, Radar, Search, StickyNote, X } from "lucide-react"
 import { DateTime } from "luxon"
 import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -301,6 +301,18 @@ export default function ServerPage() {
                                         <Link to={`/dashboard/capture?serverId=${s.id}`}>
                                             <Radar className="h-4 w-4" />
                                             {t("PacketCapture")}
+                                        </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <Link to={`/dashboard/resource-monitor?serverId=${s.id}`}>
+                                            <Cpu className="h-4 w-4" />
+                                            {t("ResourceMonitor")}
+                                        </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <Link to={`/dashboard/disk-analysis?serverId=${s.id}`}>
+                                            <HardDrive className="h-4 w-4" />
+                                            {t("DiskAnalysis")}
                                         </Link>
                                     </DropdownMenuItem>
                                     <DropdownMenuItem asChild>

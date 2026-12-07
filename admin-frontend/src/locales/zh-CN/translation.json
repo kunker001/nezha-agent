@@ -351,6 +351,8 @@
     "AIOps": "AI 运维",
     "ServiceDeployment": "服务发布",
     "PacketCapture": "网络抓包",
+    "ResourceMonitor": "性能监控",
+    "DiskAnalysis": "磁盘分析",
     "BackToDashboard": "返回监控",
     "AIOpsWorkspaceHint": "左侧与运维模型对话，右侧执行受控服务器命令。",
     "CreateAIModel": "创建 AI 模型",

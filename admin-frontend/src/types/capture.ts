@@ -114,3 +114,82 @@ export interface CaptureWSMessage {
     stats?: CaptureStats
     error?: string
 }
+
+export interface ListeningPort {
+    port: number
+    address: string
+    process: string
+}
+
+export interface TCPClientInfo {
+    key: string
+    remoteIp: string
+    remotePort: number
+    localAddr: string
+    localPort: number
+    state: string
+    recvQ: number
+    sendQ: number
+    process: string
+}
+
+export interface TCPClientListResponse {
+    serverId: number
+    serverName: string
+    port: number
+    clients: TCPClientInfo[]
+    listeningPorts: ListeningPort[]
+    source: string
+}
+
+export type MultiCaptureMatchMode = "endpoint" | "ip"
+
+export interface MultiCaptureClientTarget {
+    key: string
+    remoteIp: string
+    remotePort: number
+    label?: string
+}
+
+export interface MultiCaptureConfig {
+    serverId: number
+    interface: string
+    port: number
+    matchMode: MultiCaptureMatchMode
+    clients: MultiCaptureClientTarget[]
+    snaplen: number
+    promiscuous: boolean
+}
+
+export interface MultiClientCaptureStats {
+    key: string
+    remoteIp: string
+    remotePort: number
+    fileName: string
+    packets: number
+    bytes: number
+    fileSize: number
+    packetsPerSec: number
+    lastPacketAt?: string
+}
+
+export interface MultiCaptureStatus {
+    sessionId: string
+    serverId: number
+    serverName: string
+    port: number
+    matchMode: MultiCaptureMatchMode
+    running: boolean
+    totalPackets: number
+    totalBytes: number
+    elapsedSec: number
+    command: string
+    error?: string
+    clients: MultiClientCaptureStats[]
+}
+
+export interface MultiCaptureWSMessage {
+    type: "status" | "stopped"
+    data?: MultiCaptureStatus
+    error?: string
+}

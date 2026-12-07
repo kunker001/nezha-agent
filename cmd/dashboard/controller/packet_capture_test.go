@@ -1,10 +1,12 @@
 package controller
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -208,4 +210,140 @@ func TestCaptureSessionStopQuicklyUnblocksStream(t *testing.T) {
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("capture session did not finish promptly after stop")
 	}
+}
+
+func buildTestTCPPcapPayload() []byte {
+	var buf bytes.Buffer
+	var gh [24]byte
+	binary.LittleEndian.PutUint32(gh[0:4], 0xa1b2c3d4)
+	binary.LittleEndian.PutUint16(gh[4:6], 2)
+	binary.LittleEndian.PutUint16(gh[6:8], 4)
+	binary.LittleEndian.PutUint32(gh[16:20], 65535)
+	binary.LittleEndian.PutUint32(gh[20:24], 1)
+	buf.Write(gh[:])
+
+	writeTCPPkt := func(srcIP string, srcPort uint16, dstIP string, dstPort uint16, payload string) {
+		frame := make([]byte, 14+20+20+len(payload))
+		binary.BigEndian.PutUint16(frame[12:14], 0x0800)
+		frame[14] = 0x45
+		binary.BigEndian.PutUint16(frame[16:18], uint16(20+20+len(payload)))
+		frame[23] = 6
+		copy(frame[26:30], net.ParseIP(srcIP).To4())
+		copy(frame[30:34], net.ParseIP(dstIP).To4())
+		binary.BigEndian.PutUint16(frame[34:36], srcPort)
+		binary.BigEndian.PutUint16(frame[36:38], dstPort)
+		frame[46] = 0x50
+		copy(frame[54:], []byte(payload))
+
+		var rh [16]byte
+		binary.LittleEndian.PutUint32(rh[0:4], 1700000001)
+		binary.LittleEndian.PutUint32(rh[4:8], 0)
+		binary.LittleEndian.PutUint32(rh[8:12], uint32(len(frame)))
+		binary.LittleEndian.PutUint32(rh[12:16], uint32(len(frame)))
+		buf.Write(rh[:])
+		buf.Write(frame)
+	}
+
+	// Client 1: 192.168.1.10:50001 <-> 10.0.0.5:5060 (2 packets)
+	writeTCPPkt("192.168.1.10", 50001, "10.0.0.5", 5060, "C1-REQ")
+	writeTCPPkt("10.0.0.5", 5060, "192.168.1.10", 50001, "C1-RSP")
+	// Client 2: 192.168.1.11:50002 -> 10.0.0.5:5060 (1 packet)
+	writeTCPPkt("192.168.1.11", 50002, "10.0.0.5", 5060, "C2-REQ")
+	// Unselected client 3: should be ignored
+	writeTCPPkt("192.168.1.99", 59999, "10.0.0.5", 5060, "C3-IGN")
+
+	return buf.Bytes()
+}
+
+func TestMultiCaptureSessionPerClientFilesAndExport(t *testing.T) {
+	pr, pw := io.Pipe()
+	agentIO := &fakeCaptureAgentIO{reader: pr, writer: pw}
+
+	mgr := &multiCaptureSessionManager{sessions: make(map[string]*multiCaptureSession)}
+	cfg := packetcapture.MultiCaptureConfig{
+		ServerID:  9,
+		Interface: "any",
+		Port:      5060,
+		MatchMode: "endpoint",
+		Clients: []packetcapture.MultiCaptureClientTarget{
+			{RemoteIP: "192.168.1.10", RemotePort: 50001},
+			{RemoteIP: "192.168.1.11", RemotePort: 50002},
+		},
+	}
+	require.NoError(t, packetcapture.NormalizeAndValidateMultiCaptureConfig(&cfg))
+
+	sess, err := newMultiCaptureSession("multi-test-1", 9, "node-9", 100, cfg, "tcpdump ...", mgr)
+	require.NoError(t, err)
+	mgr.add(sess)
+	defer mgr.remove(sess.ID)
+
+	origMgr := globalMultiCaptureSessions
+	globalMultiCaptureSessions = mgr
+	defer func() { globalMultiCaptureSessions = origMgr }()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sess.runPump(agentIO, "dummy-script\n")
+	}()
+
+	encoded := base64.StdEncoding.EncodeToString(buildTestTCPPcapPayload())
+	_, _ = pw.Write([]byte("__NZCAP_BEGIN__\r\n" + encoded + "\r\n__NZCAP_END__\r\n"))
+	_ = pw.Close()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("multiCaptureSession.runPump did not finish in time")
+	}
+
+	st := sess.snapshotStatus()
+	require.False(t, st.Running)
+	require.Equal(t, int64(3), st.TotalPackets)
+	require.Len(t, st.Clients, 2)
+	require.Equal(t, int64(2), st.Clients[0].Packets)
+	require.Equal(t, int64(1), st.Clients[1].Packets)
+
+	// Export single client pcap
+	gin.SetMode(gin.TestMode)
+	rec1 := httptest.NewRecorder()
+	c1, _ := gin.CreateTestContext(rec1)
+	c1.Request = httptest.NewRequest(http.MethodGet, "/api/v1/capture/multi/multi-test-1/client/192.168.1.10_50001/export", nil)
+	c1.Params = gin.Params{{Key: "id", Value: "multi-test-1"}, {Key: "clientKey", Value: "192.168.1.10_50001"}}
+	c1.Set(model.CtxKeyAuthorizedUser, &model.User{Common: model.Common{ID: 100}, Role: model.RoleMember})
+	_, err = exportCaptureMultiClientPcap(c1)
+	require.ErrorIs(t, err, errNoop)
+	require.Equal(t, http.StatusOK, rec1.Code)
+	sr1, err := packetcapture.NewStreamReader(bytes.NewReader(rec1.Body.Bytes()))
+	require.NoError(t, err)
+	pCount1 := 0
+	for {
+		if _, rerr := sr1.ReadNext(pCount1 + 1); rerr != nil {
+			break
+		}
+		pCount1++
+	}
+	require.Equal(t, 2, pCount1)
+
+	// Export zip containing both separate files
+	zipRec := httptest.NewRecorder()
+	zc, _ := gin.CreateTestContext(zipRec)
+	zc.Request = httptest.NewRequest(http.MethodGet, "/api/v1/capture/multi/multi-test-1/export-all", nil)
+	zc.Params = gin.Params{{Key: "id", Value: "multi-test-1"}}
+	zc.Set(model.CtxKeyAuthorizedUser, &model.User{Common: model.Common{ID: 100}, Role: model.RoleMember})
+	_, err = exportCaptureMultiAllZip(zc)
+	require.ErrorIs(t, err, errNoop)
+	require.Equal(t, http.StatusOK, zipRec.Code)
+
+	zr, err := zip.NewReader(bytes.NewReader(zipRec.Body.Bytes()), int64(zipRec.Body.Len()))
+	require.NoError(t, err)
+	require.Len(t, zr.File, 2)
+
+	// Non-owner member is denied
+	fc, _ := gin.CreateTestContext(httptest.NewRecorder())
+	fc.Request = httptest.NewRequest(http.MethodGet, "/api/v1/capture/multi/multi-test-1/status", nil)
+	fc.Params = gin.Params{{Key: "id", Value: "multi-test-1"}}
+	fc.Set(model.CtxKeyAuthorizedUser, &model.User{Common: model.Common{ID: 200}, Role: model.RoleMember})
+	_, err = getMultiCaptureStatus(fc)
+	require.Error(t, err)
 }

@@ -23,12 +23,14 @@ const CapturePage = lazy(() => import("./routes/capture"))
 const ConnectivityLogPage = lazy(() => import("./routes/connectivity-log"))
 const CronPage = lazy(() => import("./routes/cron"))
 const DeployPage = lazy(() => import("./routes/deploy"))
+const DiskAnalysisPage = lazy(() => import("./routes/disk-analysis"))
 const LoginPage = lazy(() => import("./routes/login"))
 const NotificationGroupPage = lazy(() => import("./routes/notification-group"))
 const NotificationPage = lazy(() => import("./routes/notification"))
 const OnlineUserPage = lazy(() => import("./routes/online-user"))
 const PortForwardPage = lazy(() => import("./routes/port_forward"))
 const ProfilePage = lazy(() => import("./routes/profile"))
+const ResourceMonitorPage = lazy(() => import("./routes/resource-monitor"))
 const ServerGroupPage = lazy(() => import("./routes/server-group"))
 const ServicePage = lazy(() => import("./routes/service"))
 const SettingsPage = lazy(() => import("./routes/settings"))
@@ -132,6 +134,22 @@ const router = createBrowserRouter([
                 element: (
                     <ServerProvider withServer>
                         <CapturePage />
+                    </ServerProvider>
+                ),
+            },
+            {
+                path: "/dashboard/disk-analysis",
+                element: (
+                    <ServerProvider withServer>
+                        <DiskAnalysisPage />
+                    </ServerProvider>
+                ),
+            },
+            {
+                path: "/dashboard/resource-monitor",
+                element: (
+                    <ServerProvider withServer>
+                        <ResourceMonitorPage />
                     </ServerProvider>
                 ),
             },

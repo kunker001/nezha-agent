@@ -6,6 +6,8 @@ import {
     Bell,
     Boxes,
     Clock,
+    Cpu,
+    HardDrive,
     Key,
     Radar,
     Rocket,
@@ -39,6 +41,8 @@ export function Sidebar({ onItemClick }: SidebarProps) {
                 { href: "/dashboard/cron", label: t("Task"), icon: Clock },
                 { href: "/dashboard/deploy", label: t("ServiceDeployment"), icon: Rocket },
                 { href: "/dashboard/capture", label: t("PacketCapture"), icon: Radar },
+                { href: "/dashboard/resource-monitor", label: t("ResourceMonitor"), icon: Cpu },
+                { href: "/dashboard/disk-analysis", label: t("DiskAnalysis"), icon: HardDrive },
             ],
         },
         {

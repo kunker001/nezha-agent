@@ -86,46 +86,132 @@ func NewStreamReader(r io.Reader) (*StreamReader, error) {
 	}, nil
 }
 
-// ReadNext reads the next packet record from the pcap stream.
-func (sr *StreamReader) ReadNext(no int) (*RawPacket, error) {
-	var recHdr [16]byte
-	if _, err := io.ReadFull(sr.r, recHdr[:]); err != nil {
-		return nil, err
+// ReadNextRaw reads the next packet record header and payload bytes without dissecting.
+func (sr *StreamReader) ReadNextRaw() (recHdr [16]byte, data []byte, ts time.Time, origLen int, err error) {
+	if _, err = io.ReadFull(sr.r, recHdr[:]); err != nil {
+		return recHdr, nil, time.Time{}, 0, err
 	}
 
 	bo := sr.Header.ByteOrder
 	tsSec := bo.Uint32(recHdr[0:4])
 	tsSub := bo.Uint32(recHdr[4:8])
 	inclLen := bo.Uint32(recHdr[8:12])
-	origLen := bo.Uint32(recHdr[12:16])
+	origLenVal := bo.Uint32(recHdr[12:16])
 
 	if inclLen > 262144 {
-		return nil, fmt.Errorf("异常数据包长度: %d", inclLen)
+		return recHdr, nil, time.Time{}, 0, fmt.Errorf("异常数据包长度: %d", inclLen)
 	}
 
-	data := make([]byte, inclLen)
-	if _, err := io.ReadFull(sr.r, data); err != nil {
-		return nil, err
+	data = make([]byte, inclLen)
+	if _, err = io.ReadFull(sr.r, data); err != nil {
+		return recHdr, nil, time.Time{}, 0, err
 	}
 
-	var ts time.Time
 	if sr.Header.Nano {
 		ts = time.Unix(int64(tsSec), int64(tsSub))
 	} else {
 		ts = time.Unix(int64(tsSec), int64(tsSub)*1000)
 	}
 
+	return recHdr, data, ts, int(origLenVal), nil
+}
+
+// ReadNext reads the next packet record from the pcap stream.
+func (sr *StreamReader) ReadNext(no int) (*RawPacket, error) {
+	recHdr, data, ts, origLen, err := sr.ReadNextRaw()
+	if err != nil {
+		return nil, err
+	}
+
 	pkt := &RawPacket{
 		No:        no,
 		Timestamp: ts,
-		OrigLen:   int(origLen),
-		InclLen:   int(inclLen),
+		OrigLen:   origLen,
+		InclLen:   len(data),
 		LinkType:  sr.Header.LinkType,
 		HeaderRaw: recHdr,
 		Data:      data,
 	}
 	pkt.Summary = SummarizePacket(pkt)
 	return pkt, nil
+}
+
+// ExtractTCPEndpoints extracts normalized IPv4/IPv6 addresses and TCP ports directly from a raw packet frame.
+func ExtractTCPEndpoints(linkType uint32, data []byte) (srcIP string, srcPort uint16, dstIP string, dstPort uint16, ok bool) {
+	etherType, payload, _ := parseLinkLayer(linkType, data)
+	for etherType == 0x8100 || etherType == 0x88a8 {
+		if len(payload) < 4 {
+			return "", 0, "", 0, false
+		}
+		etherType = binary.BigEndian.Uint16(payload[2:4])
+		payload = payload[4:]
+	}
+
+	switch etherType {
+	case 0x0800: // IPv4
+		if len(payload) < 20 {
+			return "", 0, "", 0, false
+		}
+		ihl := int(payload[0]&0x0f) * 4
+		if ihl < 20 || len(payload) < ihl+4 {
+			return "", 0, "", 0, false
+		}
+		if payload[9] != 6 {
+			return "", 0, "", 0, false
+		}
+		srcIP = net.IP(payload[12:16]).String()
+		dstIP = net.IP(payload[16:20]).String()
+		tcpPayload := payload[ihl:]
+		srcPort = binary.BigEndian.Uint16(tcpPayload[0:2])
+		dstPort = binary.BigEndian.Uint16(tcpPayload[2:4])
+		return srcIP, srcPort, dstIP, dstPort, true
+
+	case 0x86dd: // IPv6
+		if len(payload) < 40 {
+			return "", 0, "", 0, false
+		}
+		nextHdr := payload[6]
+		sIP := net.IP(payload[8:24])
+		dIP := net.IP(payload[24:40])
+		if s4 := sIP.To4(); s4 != nil {
+			srcIP = s4.String()
+		} else {
+			srcIP = sIP.String()
+		}
+		if d4 := dIP.To4(); d4 != nil {
+			dstIP = d4.String()
+		} else {
+			dstIP = dIP.String()
+		}
+		offset := 40
+		for i := 0; i < 6; i++ {
+			switch nextHdr {
+			case 6: // TCP
+				if len(payload) < offset+4 {
+					return "", 0, "", 0, false
+				}
+				srcPort = binary.BigEndian.Uint16(payload[offset : offset+2])
+				dstPort = binary.BigEndian.Uint16(payload[offset+2 : offset+4])
+				return srcIP, srcPort, dstIP, dstPort, true
+			case 0, 43, 60: // Hop-by-Hop, Routing, Destination Options
+				if len(payload) < offset+8 {
+					return "", 0, "", 0, false
+				}
+				hdrLen := int(payload[offset+1]+1) * 8
+				nextHdr = payload[offset]
+				offset += hdrLen
+			case 44: // Fragment header
+				if len(payload) < offset+8 {
+					return "", 0, "", 0, false
+				}
+				nextHdr = payload[offset]
+				offset += 8
+			default:
+				return "", 0, "", 0, false
+			}
+		}
+	}
+	return "", 0, "", 0, false
 }
 
 // SummarizePacket extracts lightweight summary fields for table rendering.

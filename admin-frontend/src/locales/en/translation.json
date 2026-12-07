@@ -353,6 +353,8 @@
     "AIOps": "AI Ops",
     "ServiceDeployment": "Service Deployment",
     "PacketCapture": "Packet Capture",
+    "ResourceMonitor": "CPU & Memory",
+    "DiskAnalysis": "Disk Analysis",
     "BackToDashboard": "Back to dashboard",
     "AIOpsWorkspaceHint": "Chat with an ops model on the left, run bounded server commands on the right.",
     "CreateAIModel": "Create AI model",

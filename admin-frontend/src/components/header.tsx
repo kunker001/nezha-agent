@@ -45,6 +45,8 @@ const PAGE_TITLES: Record<string, string> = {
     "/dashboard/cron": "Task",
     "/dashboard/deploy": "ServiceDeployment",
     "/dashboard/capture": "PacketCapture",
+    "/dashboard/resource-monitor": "ResourceMonitor",
+    "/dashboard/disk-analysis": "DiskAnalysis",
     "/dashboard/notification": "Notification",
     "/dashboard/alert-rule": "AlertRule",
     "/dashboard/notification-group": "NotifierGroup",

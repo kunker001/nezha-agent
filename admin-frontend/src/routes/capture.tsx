@@ -12,6 +12,7 @@ import {
 } from "@/api/capture"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { TCPClientMultiCapture } from "@/components/tcp-client-multi-capture"
 import { isServerOnline, sortServersOnlineFirst } from "@/lib/server-status"
 import { ModelServer } from "@/types"
 import {
@@ -30,6 +31,7 @@ import {
     FileDown,
     Filter,
     Loader2,
+    Network,
     Play,
     Radar,
     RefreshCw,
@@ -381,6 +383,10 @@ export default function CapturePage() {
 
     const initialServerId = Number(searchParams.get("serverId") || 0)
     const [selectedServerId, setSelectedServerId] = useState<number>(initialServerId)
+    const [activeTab, setActiveTab] = useState<"live" | "tcp-clients">(
+        searchParams.get("tab") === "tcp-clients" ? "tcp-clients" : "live",
+    )
+    const [multiCaptureRunning, setMultiCaptureRunning] = useState(false)
     const [env, setEnv] = useState<CaptureServerEnvInfo | null>(null)
     const [detectingEnv, setDetectingEnv] = useState(false)
     const [installingTcpdump, setInstallingTcpdump] = useState(false)
@@ -523,7 +529,9 @@ export default function CapturePage() {
         if (selectedServerId > 0) {
             const currentParam = Number(searchParams.get("serverId") || 0)
             if (currentParam !== selectedServerId) {
-                setSearchParams({ serverId: String(selectedServerId) }, { replace: true })
+                const next = new URLSearchParams(searchParams)
+                next.set("serverId", String(selectedServerId))
+                setSearchParams(next, { replace: true })
             }
             void runDetectEnv(selectedServerId)
         }
@@ -774,8 +782,22 @@ export default function CapturePage() {
         [filteredPackets, startIdx, endIdx],
     )
 
-    const isBusySession = stats.running || starting || stopping
+    const isBusySession = stats.running || starting || stopping || multiCaptureRunning
     const controlsDisabled = !env || isBusySession || detectingEnv
+
+    const switchTab = (nextTab: "live" | "tcp-clients") => {
+        setActiveTab(nextTab)
+        const next = new URLSearchParams(searchParams)
+        if (selectedServerId > 0) {
+            next.set("serverId", String(selectedServerId))
+        }
+        if (nextTab === "tcp-clients") {
+            next.set("tab", "tcp-clients")
+        } else {
+            next.delete("tab")
+        }
+        setSearchParams(next, { replace: true })
+    }
 
     return (
         <div className="flex flex-col gap-3 w-full">
@@ -884,6 +906,43 @@ export default function CapturePage() {
                 </div>
             )}
 
+            {/* Mode Switcher */}
+            <div className="flex items-center gap-1 border-b pb-2">
+                <button
+                    type="button"
+                    onClick={() => switchTab("live")}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        activeTab === "live"
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                >
+                    <Radar className="h-3.5 w-3.5" />
+                    实时抓包
+                </button>
+                <button
+                    type="button"
+                    onClick={() => switchTab("tcp-clients")}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        activeTab === "tcp-clients"
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                >
+                    <Network className="h-3.5 w-3.5" />
+                    TCP 客户端多选抓包
+                </button>
+            </div>
+
+            {activeTab === "tcp-clients" ? (
+                <TCPClientMultiCapture
+                    serverId={selectedServerId}
+                    env={env}
+                    disabled={stats.running || starting || stopping || detectingEnv}
+                    onRunningChange={setMultiCaptureRunning}
+                />
+            ) : (
+                <>
             {/* Capture Toolbar */}
             <Card padding={3}>
                 <div className="flex flex-col gap-2.5">
@@ -1221,6 +1280,8 @@ export default function CapturePage() {
 
             {/* Bottom Packet Dissection & Virtualized Hex Dump */}
             <PacketDissectionPanel packetDetail={packetDetail} loadingDetail={loadingDetail} />
+                </>
+            )}
         </div>
     )
 }
